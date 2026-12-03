@@ -1,11 +1,6 @@
 import { fetchApi } from '@libs/fetch';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
-import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
 import { NekoriBasePlugin } from '@nekori/plugin';
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 
@@ -34,6 +29,13 @@ const SITE = 'https://kdtnovels.net/';
  * together with `Sec-Fetch-Mode: cors`, so requests send a language.
  */
 const HEADERS = { 'Accept-Language': 'en-US,en;q=0.9' };
+
+/**
+ * Plain errors: Nekori 0.1.3, the current release, has no `@libs/pluginError`
+ * (requiring it returns undefined), so this plugin does not use it.
+ */
+const fail = (message: string, status?: number): Error =>
+  Object.assign(new Error(message), status ? { status } : {});
 
 type ChapterGroup = {
   label: string;
@@ -162,7 +164,12 @@ class KDTNovelsPlugin extends NekoriBasePlugin {
 
   private async fetchHtml(url: string): Promise<string> {
     const r = await fetchApi(url, { headers: HEADERS });
-    checkResponse(r);
+    if (!r.ok) {
+      throw fail(
+        'KDT Novels returned HTTP ' + r.status + ' for ' + url,
+        r.status,
+      );
+    }
     return r.text();
   }
 
@@ -218,7 +225,7 @@ class KDTNovelsPlugin extends NekoriBasePlugin {
     const $ = parseHTML(html);
     const title = $('main h1').first();
     const name = title.text().trim();
-    if (!name) throw createPluginError(PluginError.NovelNotFound, { url });
+    if (!name) throw fail('KDT Novels has no novel at ' + url);
     const novel: Plugin.SourceNovel = {
       path: novelPath,
       name,
@@ -265,10 +272,7 @@ class KDTNovelsPlugin extends NekoriBasePlugin {
 
     const groups = chapterGroups(html);
     if (!groups) {
-      throw createPluginError(PluginError.InvalidResponse, {
-        message: "KDT Novels' page has no chapter list.",
-        url,
-      });
+      throw fail("KDT Novels' page has no chapter list: " + url);
     }
     const chapters: Plugin.ChapterItem[] = [];
     for (const group of groups) {

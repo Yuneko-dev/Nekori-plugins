@@ -1,11 +1,6 @@
 import { fetchApi } from '@libs/fetch';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
-import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
 import { storage } from '@libs/storage';
 import { NekoriBasePlugin } from '@nekori/plugin';
 
@@ -37,6 +32,13 @@ import { Plugin } from '@/types/plugin';
 const SITE = 'https://fenrirealm.com/';
 const API = SITE + 'api/new/v2/';
 const PER_PAGE = 24;
+
+/**
+ * Plain errors: Nekori 0.1.3, the current release, has no `@libs/pluginError`
+ * (requiring it returns undefined), so this plugin does not use it.
+ */
+const fail = (message: string, status?: number): Error =>
+  Object.assign(new Error(message), status ? { status } : {});
 
 type ApiNovel = {
   slug?: string;
@@ -171,7 +173,7 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
   name = 'Fenrir Realm';
   icon = 'icon.png';
   site = SITE;
-  version = '1.0.0';
+  version = '1.0.1';
   customJS = 'reader.js';
   customCSS = 'reader.css';
 
@@ -211,11 +213,22 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
   private async json(path: string): Promise<unknown> {
     const url = API + path;
     const r = await fetchApi(url, { headers: { Accept: 'application/json' } });
-    checkResponse(r);
+    if (r.status === 429) {
+      throw fail(
+        'Fenrir Realm is rate limiting requests. Wait a minute, then try again.',
+        429,
+      );
+    }
+    if (!r.ok) {
+      throw fail(
+        'Fenrir Realm returned HTTP ' + r.status + ' for ' + url,
+        r.status,
+      );
+    }
     try {
       return await r.json();
     } catch {
-      throw createPluginError(PluginError.InvalidResponse, { url });
+      throw fail('Fenrir Realm sent an unreadable answer for ' + url);
     }
   }
 
@@ -343,14 +356,14 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
   async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
     const p = splitPath(chapterPath);
     if (!p.slug || !p.chapter) {
-      throw createPluginError(PluginError.ChapterNotFound, {
-        message: 'Not a Fenrir Realm chapter path: ' + chapterPath,
-      });
+      throw fail('Not a Fenrir Realm chapter path: ' + chapterPath);
     }
     const pageUrl = SITE + 'series/' + p.slug + '/' + p.chapter;
     const c = await this.chapterInfo(p.slug, p.chapter);
     if (!c) {
-      throw createPluginError(PluginError.ChapterNotFound, { url: pageUrl });
+      throw fail(
+        "This chapter is no longer in the novel's chapter list on Fenrir Realm.",
+      );
     }
     if (isLocked(c)) {
       const price = c.locked?.price;
@@ -373,10 +386,7 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
       };
     }
     if (!/^[0-9a-f-]{8,64}$/i.test(String(c.uuid))) {
-      throw createPluginError(PluginError.InvalidResponse, {
-        message: 'Fenrir Realm listed this chapter with an unexpected id.',
-        url: pageUrl,
-      });
+      throw fail('Fenrir Realm listed this chapter with an unexpected id.');
     }
     // The reader script (webview/index.js) replaces this with the text of
     // the site's reader page; without it, the note says why and what to do.

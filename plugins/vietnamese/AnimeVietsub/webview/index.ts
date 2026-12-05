@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-this-alias */
 import { fetchAjaxPlayer } from './ajax';
-import { getAvsUa, resolveGoogleApisCdn } from './google_cdn';
+import { resolveGoogleApisCdn } from './google_cdn';
 import type { PlayerConfig, ResolvedMedia } from './types';
 import { debugLog, initUtils, showError } from './utils';
 
@@ -63,29 +63,91 @@ void window
       url: string,
       signal?: AbortSignal,
     ): Promise<ArrayBuffer> {
-      const isLocal = /^(blob:|data:)/i.test(url);
-      // docs/core-player: blob/data → window.fetch; http → reader.fetch
-      const fetchFn = isLocal
-        ? fetch.bind(window)
-        : // @ts-ignore
-          window.nekori! && window.nekori!.fetch
-          ? // @ts-ignore
-            window.nekori!.fetch.bind(window.nekori!)
-          : fetch;
-      const res = await fetchFn(url, {
-        credentials: 'include',
-        signal,
-        headers: isLocal
-          ? undefined
-          : {
-              Referer: 'https://stream.googleapiscdn.com/',
-              'User-Agent': getAvsUa(),
-            },
-      });
-      if (!res.ok) {
-        throw new Error('HTTP ' + res.status + ' for ' + url.slice(0, 120));
+      // Direct WebView fetch with omitted credentials: the CDN sends no
+      // Access-Control-Allow-Credentials, and the host proxy (OkHttp on
+      // Android) has no browser TLS fingerprint so Cloudflare challenges it.
+      // Fall back to credentialed then proxied requests, logging each attempt.
+      const strategies: { name: string; run: () => Promise<Response> }[] = [
+        {
+          name: 'omit',
+          run: () =>
+            fetch(url, {
+              credentials: 'omit',
+              signal,
+              headers: { Accept: '*/*' },
+            }),
+        },
+        {
+          name: 'include',
+          run: () =>
+            fetch(url, {
+              credentials: 'include',
+              signal,
+              headers: { Accept: '*/*' },
+            }),
+        },
+        {
+          name: 'proxy',
+          run: () => {
+            const n = window.nekori;
+            if (!n || !n.fetch) throw new Error('proxy unavailable');
+            return n.fetch(url, {
+              credentials: 'include',
+              signal,
+              headers: { Accept: '*/*' },
+            });
+          },
+        },
+      ];
+
+      let lastError = '';
+      for (const strategy of strategies) {
+        let res: Response;
+        try {
+          res = await strategy.run();
+        } catch (e: any) {
+          lastError = (e && e.message) || String(e);
+          debugLog(
+            '[AVS] frag[' +
+              strategy.name +
+              '] THREW ' +
+              ((e && e.name) || 'Error') +
+              ': ' +
+              lastError +
+              ' url=' +
+              url.slice(0, 90),
+          );
+          continue;
+        }
+        if (!res.ok) {
+          lastError = 'HTTP ' + res.status;
+          debugLog(
+            '[AVS] frag[' +
+              strategy.name +
+              '] HTTP ' +
+              res.status +
+              ' url=' +
+              url.slice(0, 90),
+          );
+          if (strategy.name !== 'proxy') continue;
+          throw new Error('HTTP ' + res.status + ' for ' + url.slice(0, 120));
+        }
+        debugLog(
+          '[AVS] frag[' +
+            strategy.name +
+            '] OK ' +
+            res.status +
+            ' url=' +
+            url.slice(0, 90),
+        );
+        return res.arrayBuffer();
       }
-      return res.arrayBuffer();
+      throw new Error(
+        'Không tải được segment (' +
+          (lastError || 'mọi cách đều thất bại') +
+          '): ' +
+          url.slice(0, 120),
+      );
     }
 
     /**
@@ -236,6 +298,18 @@ void window
     }
 
     async function resolveMedia(config: PlayerConfig): Promise<ResolvedMedia> {
+      debugLog(
+        'Resolver: mode=' +
+          config.mode +
+          ' iframe=' +
+          (config.iframeSrc ? config.iframeSrc.slice(0, 90) : '-') +
+          ' m3u8=' +
+          (config.m3u8 ? 'yes' : 'no') +
+          ' sources=' +
+          (config.sourcesRaw ? 'yes' : 'no') +
+          ' ajax=' +
+          (config.ajaxHash ? 'yes' : 'no'),
+      );
       if (config.m3u8) {
         debugLog('Resolver: direct m3u8.');
         return {
@@ -288,18 +362,6 @@ void window
           // docs.md: hlsJsConfig → Hls constructor. fLoader slices BYTERANGE.
           await player.playHls(file, {
             fLoader: createAvsFragmentLoader(),
-            xhrSetup: (xhr: any, url: string) => {
-              try {
-                if (/googleusercontent|stream\.googleapis/i.test(String(url))) {
-                  xhr.setRequestHeader(
-                    'Referer',
-                    'https://stream.googleapiscdn.com/',
-                  );
-                }
-              } catch {
-                //
-              }
-            },
           });
           return;
         }
@@ -308,10 +370,16 @@ void window
       }
 
       if (resolved.type === 'iframe' && resolved.iframeUrl) {
-        window.nekori!.player!.log(
-          '[AVS] playIframe ' + resolved.iframeUrl.slice(0, 80),
-        );
-        await player.playIframe(resolved.iframeUrl);
+        debugLog('[AVS] playIframe ' + resolved.iframeUrl.slice(0, 90));
+        try {
+          await player.playIframe(resolved.iframeUrl);
+          debugLog('[AVS] playIframe resolved');
+        } catch (e: any) {
+          debugLog(
+            '[AVS] playIframe failed: ' + ((e && e.message) || String(e)),
+          );
+          throw e;
+        }
         return;
       }
 
@@ -320,21 +388,49 @@ void window
 
     async function initPlayer() {
       const container = document.getElementById('avs-player-container');
-      if (!container) return;
+      if (!container) {
+        debugLog('[AVS] no #avs-player-container in document');
+        return;
+      }
 
       const config = parseConfig(container);
       initUtils(container);
+      debugLog(
+        '[AVS] origin=' +
+          location.origin +
+          ' ua=' +
+          navigator.userAgent.slice(0, 60) +
+          ' online=' +
+          navigator.onLine,
+      );
 
       try {
         const resolved = await resolveMedia(config);
         await renderMedia(resolved);
       } catch (error: any) {
-        debugLog('Pipeline error: ' + (error && error.message));
-        showError(error.message || 'Lỗi giải mã video.');
+        const name = (error && error.name) || 'Error';
+        const message = (error && error.message) || String(error);
+        debugLog('Pipeline error [' + name + ']: ' + message);
+        if (error && error.stack) {
+          debugLog(
+            'Pipeline stack: ' +
+              String(error.stack).split('\n').slice(0, 4).join(' | '),
+          );
+        }
+        showError(message || 'Lỗi giải mã video.');
         // Fallback: site iframe player when decrypt/playback fails.
         if (config.iframeSrc) {
           debugLog('Fallback: site iframe player.');
-          await renderMedia({ type: 'iframe', iframeUrl: config.iframeSrc });
+          try {
+            await renderMedia({ type: 'iframe', iframeUrl: config.iframeSrc });
+          } catch (fallbackError: any) {
+            debugLog(
+              'Fallback iframe failed: ' +
+                ((fallbackError && fallbackError.message) || fallbackError),
+            );
+          }
+        } else {
+          debugLog('Fallback skipped: no iframeSrc configured.');
         }
       }
     }

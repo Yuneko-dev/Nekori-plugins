@@ -15,20 +15,3 @@ export function showError(msg: string) {
 export function escapeAttr(s: string) {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
-
-export function cleanupIframe(iframe: HTMLIFrameElement) {
-  const overlay = iframe.closest<HTMLElement>('[data-avs-challenge-overlay]');
-  try {
-    iframe.src = 'about:blank';
-  } catch (e) {
-    //
-  }
-  setTimeout(function () {
-    try {
-      if (overlay) overlay.remove();
-      else iframe.remove();
-    } catch (e) {
-      //
-    }
-  }, 200);
-}

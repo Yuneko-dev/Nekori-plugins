@@ -15,8 +15,8 @@ class AnimeVietsubPlugin extends NekoriBasePlugin {
   id = 'animevietsub';
   name = 'AnimeVietsub';
   icon = 'icon.png';
-  site = 'https://animevietsub.news';
-  version = '1.2.5';
+  site = 'https://animevietsub.zone';
+  version = '1.2.6';
   minApiVersion = 2;
   filters = filters;
   contentType = ContentType.VIDEO;
@@ -121,7 +121,8 @@ class AnimeVietsubPlugin extends NekoriBasePlugin {
         '';
       const cover =
         $el.find('img').first().attr('src') ||
-        $el.find('img').first().attr('data-src') || undefined;
+        $el.find('img').first().attr('data-src') ||
+        undefined;
       if (name) {
         novels.push({ name, path, cover });
       }
@@ -174,7 +175,7 @@ class AnimeVietsubPlugin extends NekoriBasePlugin {
       showLatestNovels ? 'latest' : filters.sort?.value,
     );
     // Build URL
-    // https://animevietsub.li/danh-sach/category/genre_list/season/year/studio/age/country/?sort={value}
+    // https://animevietsub.zone/danh-sach/category/genre_list/season/year/studio/age/country/?sort={value}
     const html = await this.fetchHTML(url.toString());
     return this.parseListHtml(html);
   }
@@ -210,7 +211,8 @@ class AnimeVietsubPlugin extends NekoriBasePlugin {
       cover:
         $('.attachment-img-mov-md').attr('src') ||
         $('meta[property="og:image"]').attr('content') || // ele 1: banner, ele 2: cover
-        $('.Image img').attr('src') || undefined,
+        $('.Image img').attr('src') ||
+        undefined,
       summary:
         $('.Description').text().trim() ||
         $('meta[property="og:description"]').attr('content') ||

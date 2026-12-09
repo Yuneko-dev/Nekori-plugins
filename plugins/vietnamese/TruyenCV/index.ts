@@ -97,8 +97,7 @@ class TruyenCV implements Plugin.PagePlugin {
     return data.map((item: WPManga) => ({
       name: item.title?.rendered,
       path: `/truyen/${item.slug}/`,
-      cover:
-        item._embedded?.['wp:featuredmedia']?.[0]?.source_url || undefined,
+      cover: item._embedded?.['wp:featuredmedia']?.[0]?.source_url || undefined,
     }));
   }
 

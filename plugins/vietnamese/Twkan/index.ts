@@ -62,9 +62,7 @@ class TwkanPlugin extends NekoriBasePlugin {
         novels.push({
           name,
           path: novelLink.replace(this.site, ''),
-          cover: cover.startsWith('/')
-            ? this.site + cover
-            : cover || undefined,
+          cover: cover.startsWith('/') ? this.site + cover : cover || undefined,
         });
       });
     }

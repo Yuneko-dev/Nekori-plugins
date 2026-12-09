@@ -107,7 +107,10 @@ class AniDoki extends NekoriBasePlugin {
 
   async popularNovels(
     page: number,
-    { filters, showLatestNovels }: Plugin.PopularNovelsOptions,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
     const genre = filters?.genre?.value;
     const category =

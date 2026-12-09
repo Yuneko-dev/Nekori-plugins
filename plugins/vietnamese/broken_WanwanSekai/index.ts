@@ -84,7 +84,8 @@ class WanwanSekaiPlugin extends NekoriBasePlugin {
       cover:
         $('.summary_image img').attr('data-src') ||
         $('.summary_image img').attr('data-srcset')?.split(' ')[0] ||
-        $('.summary_image img').attr('src') || undefined,
+        $('.summary_image img').attr('src') ||
+        undefined,
       summary: $('.summary__content').text().trim(),
       author: $('.author-content a')
         .map((i, el) => $(el).text().trim())

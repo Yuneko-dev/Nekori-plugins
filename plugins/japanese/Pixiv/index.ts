@@ -80,7 +80,8 @@ class PixivNovelPlugin extends NekoriPagePlugin {
     for (const series of seriesList) {
       const coverUrl =
         series.cover?.urls?.['480mw'] ||
-        series.cover?.urls?.['240mw'] || undefined;
+        series.cover?.urls?.['240mw'] ||
+        undefined;
       const isOneshot = series.isOneshot === true;
       const path = isOneshot
         ? `/novel/show.php?id=${series.novelId}`
@@ -137,7 +138,8 @@ class PixivNovelPlugin extends NekoriPagePlugin {
     const coverUrl =
       seriesBody.cover?.urls?.['480mw'] ||
       seriesBody.cover?.urls?.['240mw'] ||
-      seriesBody.firstEpisode?.url || undefined;
+      seriesBody.firstEpisode?.url ||
+      undefined;
 
     // Parse chapters from page.seriesContents
     const seriesContents = contentBody?.page?.seriesContents || [];

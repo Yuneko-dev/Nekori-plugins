@@ -186,7 +186,8 @@ class YanHH3DPlugin extends NekoriBasePlugin {
     const cover =
       $('meta[property="og:image"]').attr('content') ||
       $('img.film-poster-img').first().attr('data-src') ||
-      $('img.film-poster-img').first().attr('src') || undefined;
+      $('img.film-poster-img').first().attr('src') ||
+      undefined;
     const summary =
       $('.film-description .text').first().text().trim() ||
       $('meta[property="og:description"]').attr('content')?.trim() ||

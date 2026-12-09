@@ -243,9 +243,8 @@ class DocTruyen14 extends NekoriPagePlugin {
         'script, style, iframe, form, nav, .share, .related, .comment, .navigation, .paging, .breadcrumb, .wp-pagenavi',
       ).remove();
       contentDocument('*').each((_, element) => {
-        for (const [attribute, value] of Object.entries(
-          element.attribs || {},
-        )) {
+        if (!('attribs' in element)) return;
+        for (const [attribute, value] of Object.entries(element.attribs)) {
           if (/^on/i.test(attribute) || /^javascript:/i.test(value)) {
             contentDocument(element).removeAttr(attribute);
           }

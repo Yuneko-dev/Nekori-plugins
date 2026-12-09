@@ -338,7 +338,8 @@ class TomatoMTLPlugin extends NekoriBasePlugin {
       this.normalizeCoverUrl(inlineCover) ||
       this.normalizeCoverUrl(coverEl.attr('data-src')) ||
       this.normalizeCoverUrl(coverEl.attr('src')) ||
-      this.normalizeCoverUrl($('meta[property="og:image"]').attr('content')) || undefined;
+      this.normalizeCoverUrl($('meta[property="og:image"]').attr('content')) ||
+      undefined;
 
     let author = '';
     let status = '';

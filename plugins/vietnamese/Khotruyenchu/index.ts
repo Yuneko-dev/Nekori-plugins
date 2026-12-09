@@ -60,9 +60,7 @@ class KhotruyenchuPlugin extends NekoriPagePlugin {
       novels.push({
         name,
         path: href.replace(this.site, ''),
-        cover: cover.startsWith('/')
-          ? this.site + cover
-          : cover || undefined,
+        cover: cover.startsWith('/') ? this.site + cover : cover || undefined,
       });
     });
 

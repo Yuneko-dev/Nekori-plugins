@@ -43,9 +43,7 @@ class PhimFunPlugin extends NekoriBasePlugin {
 
       const $img = $el.find('img').first();
       let cover =
-        $img.attr('src') ||
-        $img.attr('data-src') ||
-        $img.attr('data-lazy-src');
+        $img.attr('src') || $img.attr('data-src') || $img.attr('data-lazy-src');
 
       if (cover && !cover.startsWith('http')) {
         cover = this.site + cover;
@@ -85,9 +83,7 @@ class PhimFunPlugin extends NekoriBasePlugin {
 
       const $img = $el.find('img').first();
       let cover =
-        $img.attr('src') ||
-        $img.attr('data-src') ||
-        $img.attr('data-lazy-src');
+        $img.attr('src') || $img.attr('data-src') || $img.attr('data-lazy-src');
 
       if (cover && !cover.startsWith('http')) {
         cover = this.site + cover;

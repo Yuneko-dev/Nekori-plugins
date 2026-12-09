@@ -86,7 +86,8 @@ function parseNovelCards(
     let cover =
       $box.find('.box-image img').attr('data-src') ||
       $box.find('.box-image img').attr('src') ||
-      $box.find('img').first().attr('src') || undefined;
+      $box.find('img').first().attr('src') ||
+      undefined;
     if (cover && !isUrlAbsolute(cover)) {
       cover = SITE + cover;
     }
@@ -248,7 +249,8 @@ class CosplayTelePlugin extends NekoriBasePlugin {
 
     let cover =
       $('meta[property="og:image"]').attr('content') ||
-      $('.entry-content figure img').first().attr('src') || undefined;
+      $('.entry-content figure img').first().attr('src') ||
+      undefined;
     if (cover && !isUrlAbsolute(cover)) cover = SITE + cover;
 
     const summary = extractDownloadSummary($);

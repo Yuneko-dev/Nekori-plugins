@@ -166,7 +166,8 @@ class MeTruyenCVPlugin extends NekoriBasePlugin {
       cover:
         book?.poster?.['600'] ||
         book?.poster?.['300'] ||
-        book?.poster?.default || undefined,
+        book?.poster?.default ||
+        undefined,
       author: authorName,
       genres,
       summary: book?.synopsis || '',

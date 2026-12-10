@@ -26,6 +26,7 @@ const NEKORI_IMPORTS = [
   '@nekori/plugin',
   '@nekori/pluginMetadata',
   '@nekori/utils',
+  '@nekori/webview',
 
   'node-html-markdown',
 ];

@@ -440,13 +440,16 @@ Current allowlist:
 | `@nekori/aes` | `gcm`, `ctr`, `ecb`, `cbc`, `cfb` |
 | `@nekori/utils` | `Buffer`, `NodeCrypto`, `getUserAgent`, `encodeHtmlEntities`, `decodeHtmlEntities` |
 | `@nekori/cookie` | `set`, `get`, `setFromResponse`, `flush`, `removeSessionCookies` |
+| `@nekori/webview` | `fetchPage` |
 
 Also allowed: `@/types/plugin`, `cheerio`, `htmlparser2`, `dayjs`, `urlencode`, `node-html-markdown`.
 Relative imports must stay inside the plugin folder.
 
 The build embeds @nekori/plugin classes and metadata constants; other runtime APIs come from the host. @libs/cookie, @libs/pluginMetadata and @libs/webview are not current APIs.
 
-@nekori/webview is a stub outside the plugin allowlist: solveCloudflare returns false, solveCloudflareTurnstile rejects. Neither is a working solver.
+`fetchPage(url, { waitForSelector?, timeoutMs?, settleMs?, userAgent? })` from @nekori/webview reads a page of the plugin's own site in the app's hidden WebView and resolves `{ ok, url, html, title }`: `ok` is false when the time ran out (default 30 s, at most 120 s) before an element matching `waitForSelector` had content; without a selector the page is read once it has loaded. Use it for sites that build their content with JavaScript. Apps released before it do not provide it, so check `typeof fetchPage === 'function'` and keep a fallback. Electron has no hidden WebView and answers `ok: false` with no HTML.
+
+solveCloudflare and solveCloudflareTurnstile in @nekori/webview remain stubs: solveCloudflare returns false, solveCloudflareTurnstile rejects. Neither is a working solver.
 
 NodeCrypto uses Node in Electron and crypto-browserify on Android; use algorithms supported by both. cookie.flush() persists cookies.
 

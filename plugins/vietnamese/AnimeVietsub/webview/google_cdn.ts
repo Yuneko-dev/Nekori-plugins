@@ -13,8 +13,9 @@ import { debugLog } from './utils';
  * 5) Inline seg-key URIs, build a data: m3u8 keeping KEY/BYTERANGE/EXTINF
  *
  * Two endpoints need the host proxy (`window.nekori.fetch`):
- *  - the player page, gated on `Sec-Fetch-Mode: navigate` (a forbidden header
- *    for browser `fetch`);
+ *  - the player page, which only renders for sub-frame navigations
+ *    (`Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: iframe`), both forbidden
+ *    headers for browser `fetch`;
  *  - `/seg-key/`, Cloudflare-challenged for every non-browser client and
  *    served without CORS headers.
  * The playlist itself is fetched from the WebView with `credentials: 'omit'`:
@@ -32,19 +33,22 @@ function bypassHeaders(referer?: string): Record<string, string> {
 }
 
 /**
- * The player page is gated on `Sec-Fetch-Mode: navigate`. A WebView `fetch`
- * always sends `Sec-Fetch-Mode: cors` and cannot override it (forbidden
- * header), so the page answers `403 Forbidden` (9 bytes) to every browser
- * fetch. The host proxy can set the header, so the player page has to go
- * through it. The User-Agent is NOT part of the gate — overriding it would
- * only break the `cf_clearance` cookie, which is bound to the UA that solved
- * the challenge.
+ * The player page only renders inside a frame. It answers
+ * `403 Video chỉ có thể phát trong iframe.` unless the request looks like a
+ * sub-frame navigation, i.e. `Sec-Fetch-Mode: navigate` AND
+ * `Sec-Fetch-Dest` in {iframe, embed, object}. A top-level navigation
+ * (`Sec-Fetch-Dest: document`, what `window.open` sends) is rejected too.
+ *
+ * Both headers are forbidden for browser `fetch` (always `cors`/`empty`), so
+ * the page has to go through the host proxy, which can set them. The
+ * User-Agent is NOT part of the gate — overriding it would only break the
+ * `cf_clearance` cookie, which is bound to the UA that solved the challenge.
  */
 function playerHeaders(referer?: string): Record<string, string> {
   const h = bypassHeaders(referer);
   h['Sec-Fetch-Mode'] = 'navigate';
-  h['Sec-Fetch-Dest'] = 'document';
-  h['Sec-Fetch-Site'] = 'none';
+  h['Sec-Fetch-Dest'] = 'iframe';
+  h['Sec-Fetch-Site'] = 'cross-site';
   h['Upgrade-Insecure-Requests'] = '1';
   return h;
 }
@@ -314,11 +318,12 @@ async function unwrapSegKey(
 /**
  * Fetch bytes through the host proxy only.
  *
- * `/seg-key/` is Cloudflare-challenged for every non-browser client, and the
- * CDN sends no CORS headers, so a WebView `fetch` cannot read it. The proxy's
- * OkHttp client carries the app's `CloudflareInterceptor`, which solves the
- * challenge in a WebView and stores `cf_clearance` in the shared cookie jar.
- * That cookie is bound to the UA that solved it, so no UA override is sent.
+ * `/seg-key/` is gated on `Sec-Fetch-Site: same-origin` + `Origin`, which a
+ * cross-origin WebView `fetch` cannot send (the browser always reports
+ * `cross-site` and forbids `Origin` overrides). The proxy's OkHttp client can
+ * set both, and it also carries the app's `CloudflareInterceptor`, which solves
+ * the challenge in a WebView and stores `cf_clearance` in the shared cookie
+ * jar. That cookie is bound to the UA that solved it, so no UA override is sent.
  */
 async function proxyFetchBytes(
   url: string,
@@ -363,6 +368,13 @@ async function fetchSegKey(
   }
   const { proof, aS } = await buildSegProof(kw, keyId);
   headers['X-Seg-Proof'] = proof;
+  // The CDN only serves the key to a same-origin CORS request, so the proxy
+  // has to impersonate the player page's own fetch.
+  headers['Sec-Fetch-Site'] = 'same-origin';
+  headers['Sec-Fetch-Mode'] = 'cors';
+  headers['Sec-Fetch-Dest'] = 'empty';
+  headers.Accept = '*/*';
+  headers.Origin = (uri.match(/^(https?:\/\/[^/]+)/) || [])[1] || '';
   const res = await proxyFetchBytes(uri, headers);
   if (res.status !== 200) {
     debugLog('seg-key HTTP=' + res.status + ' len=' + res.bytes.length);

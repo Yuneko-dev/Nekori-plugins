@@ -2,6 +2,7 @@ import { fetchApi } from '@libs/fetch';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
 import { NekoriBasePlugin } from '@nekori/plugin';
+import { fetchPage } from '@nekori/webview';
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 
 import { Plugin } from '@/types/plugin';
@@ -15,10 +16,14 @@ import { Plugin } from '@/types/plugin';
  *   chapters, every volume's chapters are in the server-component payload
  * - chapter: `/<chapter-slug>/`. Its text is given only to the site's own
  *   chapter page: the reader API (`/api/reader/...`) refuses clients that are
- *   not that page running in a browser. parseChapter returns a placeholder; the
- *   reader script (webview/index.js) loads the chapter page in a frame of
- *   Nekori's reader, whose base URL is this plugin's site, and puts the text
- *   the page shows (`div.text-content`) in place of the placeholder.
+ *   not that page running in a browser. Where the app offers
+ *   `fetchPage`, parseChapter reads that page in the app's hidden
+ *   WebView and returns its text (`article.reader-content`, formerly
+ *   `div.text-content`), so chapters download
+ *   and update like any other. Otherwise, or when that page cannot be read
+ *   there (a check that needs the person), parseChapter returns a placeholder
+ *   and the reader script (webview/index.js) loads the page in a frame of
+ *   Nekori's reader, whose base URL is this plugin's site.
  *
  * Paths are the same as the LNReader plugin's (`series/<slug>/`,
  * `<chapter-slug>/`).
@@ -29,6 +34,86 @@ const SITE = 'https://kdtnovels.net/';
  * together with `Sec-Fetch-Mode: cors`, so requests send a language.
  */
 const HEADERS = { 'Accept-Language': 'en-US,en;q=0.9' };
+
+/**
+ * The app's `fetchPage`, where it has one (Nekori 0.1.3 does not).
+ *
+ * Read through a named import, not `import * as`: the bundler turns a
+ * namespace import into getters made in a `let` loop, and Hermes, which runs
+ * plugins, gives every such getter the loop's last key, so `fetchApi` would
+ * call whatever the app lists last.
+ */
+function webviewFetch(): typeof fetchPage | undefined {
+  return typeof fetchPage === 'function' ? fetchPage : undefined;
+}
+
+/** How long the chapter page gets to show its text in the hidden WebView. */
+const WEBVIEW_TIMEOUT_MS = 45000;
+const LOCKED = /This chapter is locked[^.]*\.?/i;
+// Zero-width and direction marks, and the tag and variation-selector
+// characters (U+E0000-U+E01EF) a site may put after every word as a marker.
+const INVISIBLE =
+  /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]|\uDB40[\uDC00-\uDDEF]/g;
+const DROP =
+  'style, script, noscript, template, button, svg, form, input, select, textarea, iframe';
+const KEEP_ATTRS: Record<string, string[]> = {
+  a: ['href'],
+  img: ['src', 'alt'],
+  td: ['colspan', 'rowspan'],
+  th: ['colspan', 'rowspan'],
+};
+
+/** Where a chapter page shows its text; the first is the current layout. */
+const CHAPTER_BOX = 'article.reader-content, .text-content';
+
+/**
+ * The chapter a page shows in its chapter box, cleaned the way the reader
+ * script cleans it, or undefined while there is none. Illustrations are
+ * `span.kdt-ilus[data-ilus]` placeholders the page fills in itself; they
+ * become plain images.
+ */
+function chapterText($: CheerioAPI): string | undefined {
+  const area = $(CHAPTER_BOX).first();
+  if (!area.length) return undefined;
+  area.find('.kdt-ilus[data-ilus]').each((_, node) => {
+    const el = $(node);
+    const src = el.attr('data-ilus') || '';
+    if (!/^\/[^/]/.test(src) && !/^https:\/\//i.test(src)) return;
+    const img = $('<img>');
+    img.attr('src', new URL(src, SITE).href);
+    img.attr('alt', el.attr('aria-label') || 'Illustration');
+    el.replaceWith(img);
+  });
+  area.find(DROP).remove();
+  area.find('*').each((_, node) => {
+    const el = $(node);
+    const tag = String(el.prop('tagName') || '').toLowerCase();
+    const keep = KEEP_ATTRS[tag] || [];
+    for (const [name, value] of Object.entries(el.attr() || {})) {
+      const lower = name.toLowerCase();
+      if (
+        !keep.includes(lower) ||
+        ((lower === 'href' || lower === 'src') && !/^https?:/i.test(value))
+      ) {
+        el.removeAttr(name);
+      }
+    }
+  });
+  const images = area.find('img[src]').length;
+  const text = area.text().replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+  if (text.length < 20 && !images) return undefined;
+  area
+    .find('*')
+    .addBack()
+    .contents()
+    .each((_, node) => {
+      const textNode = node as { type: string; data?: string };
+      if (textNode.type === 'text' && textNode.data) {
+        textNode.data = textNode.data.replace(INVISIBLE, '');
+      }
+    });
+  return (area.html() || '').trim();
+}
 
 /**
  * Plain errors: Nekori 0.1.3, the current release, has no `@libs/pluginError`
@@ -92,11 +177,13 @@ function chapterGroups(html: string): ChapterGroup[] | undefined {
 }
 
 class KDTNovelsPlugin extends NekoriBasePlugin {
-  id = 'kdtnovels';
+  // Not 'kdtnovels': that id belongs to LNReader's KDT plugin, which the app
+  // would otherwise offer as an update to this one.
+  id = 'kdtnovelsnet';
   name = 'KDT Novels';
   icon = 'icon.png';
   site = SITE;
-  version = '1.0.0';
+  version = '1.1.0';
   customJS = 'reader.js';
   customCSS = 'reader.css';
 
@@ -291,10 +378,43 @@ class KDTNovelsPlugin extends NekoriBasePlugin {
   }
 
   async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const page = escapeHtml(SITE + chapterPath.replace(/^\/+|\/+$/g, '') + '/');
+    const pageUrl = SITE + chapterPath.replace(/^\/+|\/+$/g, '') + '/';
+    const viaWebview = webviewFetch();
+    if (viaWebview) {
+      let html: string | undefined;
+      try {
+        html = (
+          await viaWebview(pageUrl, {
+            waitForSelector: CHAPTER_BOX.split(', ')
+              .map(box => box + ' p')
+              .join(', '),
+            timeoutMs: WEBVIEW_TIMEOUT_MS,
+            settleMs: 500,
+          })
+        ).html;
+      } catch {
+        // The hidden WebView could not open the page; the reader path below
+        // can still show it to the person.
+      }
+      if (html) {
+        const $ = parseHTML(html);
+        const text = chapterText($);
+        if (text) return { state: 'ready', type: 'novel', html: text };
+        $('script, style, noscript, template').remove();
+        const locked = LOCKED.exec($('body').text().replace(/\s+/g, ' '));
+        if (locked) {
+          throw fail(
+            'KDT Novels says: "' +
+              locked[0].trim() +
+              '" Unlock it on kdtnovels.net, then refresh the chapter.',
+          );
+        }
+      }
+    }
+    const page = escapeHtml(pageUrl);
     // The reader script (webview/index.js) replaces this with the text of the
     // site's chapter page; without it, the note says why and what to do.
-    return {
+    const placeholder: Plugin.ChapterContent = {
       state: 'ready',
       type: 'novel',
       noPrefetch: true,
@@ -312,6 +432,22 @@ class KDTNovelsPlugin extends NekoriBasePlugin {
         '">Open this chapter on kdtnovels.net</a></p>' +
         '</div>',
     };
+    if (viaWebview) {
+      // The hidden WebView was offered and did not give the text. As a
+      // checkpoint the chapter is not saved: a download fails with this
+      // message and can be retried, and the reader still shows the
+      // placeholder for its own script to fill.
+      return {
+        state: 'checkpoint',
+        type: 'novel',
+        html: placeholder.html,
+        noCache: true,
+        noPrefetch: true,
+        checkpointMessage:
+          'KDT Novels did not load this chapter. Try again, or open it in WebView.',
+      };
+    }
+    return placeholder;
   }
 }
 

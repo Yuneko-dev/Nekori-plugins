@@ -443,13 +443,16 @@ Allowlist hiện tại:
 | `@nekori/aes` | `gcm`, `ctr`, `ecb`, `cbc`, `cfb` |
 | `@nekori/utils` | `Buffer`, `NodeCrypto`, `getUserAgent`, `encodeHtmlEntities`, `decodeHtmlEntities` |
 | `@nekori/cookie` | `set`, `get`, `setFromResponse`, `flush`, `removeSessionCookies` |
+| `@nekori/webview` | `fetchPage` |
 
 Ngoài ra: `@/types/plugin`, `cheerio`, `htmlparser2`, `dayjs`, `urlencode`, `node-html-markdown`.
 Import tương đối phải nằm trong thư mục plugin.
 
 Build nhúng class @nekori/plugin và constants metadata; các API runtime khác do host cung cấp. @libs/cookie, @libs/pluginMetadata, @libs/webview không thuộc API hiện tại.
 
-@nekori/webview chỉ là stub và không nằm trong allowlist: solveCloudflare trả false, solveCloudflareTurnstile reject. Không dùng như solver hoạt động.
+`fetchPage(url, { waitForSelector?, timeoutMs?, settleMs?, userAgent? })` trong @nekori/webview đọc một trang thuộc site của plugin bằng WebView ẩn của app và trả về `{ ok, url, html, title }`: `ok` là false khi hết thời gian (mặc định 30 giây, tối đa 120 giây) trước khi phần tử khớp `waitForSelector` có nội dung; không có selector thì trang được đọc khi đã tải xong. Dùng cho site dựng nội dung bằng JavaScript. App phát hành trước khi có API này không cung cấp nó, nên hãy kiểm tra `typeof fetchPage === 'function'` và giữ phương án dự phòng. Electron không có WebView ẩn và trả `ok: false`, không có HTML.
+
+solveCloudflare và solveCloudflareTurnstile trong @nekori/webview vẫn chỉ là stub: solveCloudflare trả false, solveCloudflareTurnstile reject. Không dùng như solver hoạt động.
 
 NodeCrypto dùng Node trong Electron và crypto-browserify trên Android; chỉ dùng thuật toán có ở cả hai. cookie.flush() ghi cookie.
 

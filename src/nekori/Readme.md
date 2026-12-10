@@ -24,7 +24,7 @@ A Nekori API version bump is triggered by any of the following:
 | @nekori/aes | AES primitives from @noble/ciphers, same signatures |
 | @nekori/utils | Buffer, NodeCrypto, encodeHtmlEntities, decodeHtmlEntities, getUserAgent |
 | @nekori/cookie | set, get, setFromResponse, flush, removeSessionCookies |
-| @nekori/webview | Not in the plugin import allowlist; implementation is reserved stubs only |
+| @nekori/webview | fetchPage: reads a page of the plugin's own site in the app's hidden WebView (check `typeof fetchPage === 'function'`; the tester answers `ok: false`). solveCloudflare and solveCloudflareTurnstile remain reserved stubs |
 
 Fetch, storage, filter inputs, novel status, plugin errors (`@libs/pluginError`), and UTF-8 conversion remain in `@libs/*`.
 Omit `cover` when a novel has no artwork; `@libs/defaultCover` has been removed and hosts render their default cover placeholder.

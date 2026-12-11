@@ -3,6 +3,8 @@ import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
 import { storage } from '@libs/storage';
 import { NekoriBasePlugin } from '@nekori/plugin';
+import { fetchPage } from '@nekori/webview';
+import { CheerioAPI, load as parseHTML } from 'cheerio';
 
 import { Plugin } from '@/types/plugin';
 
@@ -19,12 +21,14 @@ import { Plugin } from '@/types/plugin';
  * that page passes the site's check in the browser (proof of work or an
  * invisible Turnstile), sends the result with its token request and decrypts
  * the chapter it gets back. A plugin's requests cannot do that, and this
- * plugin does not imitate a browser to try. parseChapter returns a
- * placeholder; the reader script (webview/index.js) loads the site's reader
- * page in a frame of Nekori's reader, whose base URL is this plugin's site,
- * and puts the text that page displays in place of the placeholder. If the
- * page asks the person for something (a visible check, a sign-in), the frame
- * is shown so they can do it.
+ * plugin does not imitate a browser to try. Where the app offers
+ * `fetchPage`, parseChapter has the reader page do its own work in the
+ * app's hidden WebView and returns the text it displays, so chapters download
+ * like any other. Otherwise, or when the page wants the person (a visible
+ * check, a sign-in), parseChapter returns a placeholder: the reader script
+ * (webview/index.js) loads the reader page in a frame of Nekori's reader,
+ * whose base URL is this plugin's site, and shows the frame when the page asks
+ * the person for something.
  *
  * Paths: `series/<slug>` and `series/<slug>/<chapter slug>`; the LNReader
  * plugin's `<slug>` and `<slug>/<chapter>~~<uuid>` are accepted too.
@@ -32,6 +36,84 @@ import { Plugin } from '@/types/plugin';
 const SITE = 'https://fenrirealm.com/';
 const API = SITE + 'api/new/v2/';
 const PER_PAGE = 24;
+
+/**
+ * The app's `fetchPage`, where it has one (Nekori 0.1.3 does not).
+ *
+ * Read through a named import, not `import * as`: the bundler turns a
+ * namespace import into getters made in a `let` loop, and Hermes, which runs
+ * plugins, gives every such getter the loop's last key, so `fetchApi` would
+ * call whatever the app lists last.
+ */
+function webviewFetch(): typeof fetchPage | undefined {
+  return typeof fetchPage === 'function' ? fetchPage : undefined;
+}
+
+/** The reader page's check can take a while; this is the most it gets. */
+const WEBVIEW_TIMEOUT_MS = 60000;
+// Zero-width and direction marks, and the tag and variation-selector
+// characters (U+E0000-U+E01EF) a site may put after every word as a marker.
+const INVISIBLE =
+  /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]|\uDB40[\uDC00-\uDDEF]/g;
+// The reader box also holds hidden decoy paragraphs and the site's attribution.
+const DROP =
+  '[aria-hidden="true"], .reader-attribution, [data-fr-attr], style, script, noscript, template, ' +
+  'button, svg, form, input, select, textarea, iframe';
+const KEEP_ATTRS: Record<string, string[]> = {
+  a: ['href'],
+  img: ['src', 'alt'],
+  td: ['colspan', 'rowspan'],
+  th: ['colspan', 'rowspan'],
+};
+
+/** Matches the chapter's reader box (a uuid may start with a digit, so no `#id`). */
+const readerBox = (uuid: string): string => '[id="reader-area-' + uuid + '"]';
+
+/**
+ * The chapter text the reader page displays, cleaned the way the reader
+ * script cleans it; undefined while there is none or while the box shows one
+ * of the site's prompts for the person.
+ */
+function chapterText($: CheerioAPI, uuid: string): string | undefined {
+  const area = $(readerBox(uuid)).first();
+  if (!area.length || area.find('[data-testid^="unlock-"]').length) {
+    return undefined;
+  }
+  area.find(DROP).remove();
+  area.find('p, div, span, small').each((_, node) => {
+    const t = $(node).text().trim();
+    if (t.startsWith('Copy reference:') || t.startsWith('Bookmark:')) {
+      $(node).remove();
+    }
+  });
+  area.find('*').each((_, node) => {
+    const el = $(node);
+    const tag = String(el.prop('tagName') || '').toLowerCase();
+    const keep = KEEP_ATTRS[tag] || [];
+    for (const [name, value] of Object.entries(el.attr() || {})) {
+      const lower = name.toLowerCase();
+      if (
+        !keep.includes(lower) ||
+        ((lower === 'href' || lower === 'src') && !/^https?:/i.test(value))
+      ) {
+        el.removeAttr(name);
+      }
+    }
+  });
+  const text = area.text().replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+  if (text.length < 20) return undefined;
+  area
+    .find('*')
+    .addBack()
+    .contents()
+    .each((_, node) => {
+      const textNode = node as { type: string; data?: string };
+      if (textNode.type === 'text' && textNode.data) {
+        textNode.data = textNode.data.replace(INVISIBLE, '');
+      }
+    });
+  return (area.html() || '').trim();
+}
 
 /**
  * Plain errors: Nekori 0.1.3, the current release, has no `@libs/pluginError`
@@ -173,7 +255,7 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
   name = 'Fenrir Realm';
   icon = 'icon.png';
   site = SITE;
-  version = '1.0.1';
+  version = '1.1.0';
   customJS = 'reader.js';
   customCSS = 'reader.css';
 
@@ -388,10 +470,32 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
     if (!/^[0-9a-f-]{8,64}$/i.test(String(c.uuid))) {
       throw fail('Fenrir Realm listed this chapter with an unexpected id.');
     }
+    // Text read here may be loaded ahead by the app (one chapter, after the one
+    // on screen); the reader-page placeholder below may not.
+    const viaWebview = webviewFetch();
+    if (viaWebview) {
+      let html: string | undefined;
+      try {
+        html = (
+          await viaWebview(pageUrl, {
+            waitForSelector:
+              readerBox(String(c.uuid)) + ' p:not([aria-hidden="true"])',
+            timeoutMs: WEBVIEW_TIMEOUT_MS,
+            settleMs: 500,
+          })
+        ).html;
+      } catch {
+        // The hidden WebView could not open the page; the reader path below
+        // can still show it to the person.
+      }
+      const text = html ? chapterText(parseHTML(html), String(c.uuid)) : '';
+      if (text) {
+        return { state: 'ready', type: 'novel', html: text };
+      }
+    }
     // The reader script (webview/index.js) replaces this with the text of
     // the site's reader page; without it, the note says why and what to do.
-    // Each load costs the site a check, so there is no read-ahead.
-    return {
+    const placeholder: Plugin.ChapterContent = {
       state: 'ready',
       type: 'novel',
       noPrefetch: true,
@@ -411,6 +515,22 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
         '">Open this chapter on fenrirealm.com</a></p>' +
         '</div>',
     };
+    if (viaWebview) {
+      // The hidden WebView was offered and did not give the text. As a
+      // checkpoint the chapter is not saved: a download fails with this
+      // message and can be retried, and the reader still shows the
+      // placeholder for its own script to fill.
+      return {
+        state: 'checkpoint',
+        type: 'novel',
+        html: placeholder.html,
+        noCache: true,
+        noPrefetch: true,
+        checkpointMessage:
+          'Fenrir Realm did not load this chapter. Try again, or open it in WebView.',
+      };
+    }
+    return placeholder;
   }
 
   resolveUrl(path: string, isNovel?: boolean): string {

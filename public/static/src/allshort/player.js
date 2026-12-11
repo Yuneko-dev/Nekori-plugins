@@ -1,0 +1,1 @@
+"use strict";(()=>{(async()=>{let e=window.nekori;if(!e)return;await e.ready;let r=document.querySelector('meta[name="allshort-subtitles"]')?.content;!r||!e.player||await e.player.addSubtitles(JSON.parse(r))})().catch(e=>window.nekori?.error(String(e)));})();

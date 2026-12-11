@@ -21,6 +21,7 @@ const EXPECTED_READER_FONT = 'dc027189e0ba4cd';
 const LIBRARY_PAGE_SIZE = 18;
 const BOOK_INFO_CONCURRENCY = 4;
 const SEARCH_PAGE_SIZE = 10;
+const CHAPTER_BOOKS_STORAGE_KEY = 'fanqieChapterBooks';
 const READABLE_GENRES = new Set(['0', '6', '7', '8', '204']);
 const PROXY_WATERMARK_RE =
   /禁止传播直链|书源防失联|本书源属于|提供免费阅读服务|偷接口|谨防上当受骗|发现有倒狗/;
@@ -143,7 +144,7 @@ class FanqiePlugin extends NekoriBasePlugin {
   name = 'Fanqie';
   icon = 'icon.png';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.4';
   contentType = ContentType.NOVEL;
   contentWarning = ContentWarning.UNSPECIFIED;
 
@@ -301,6 +302,33 @@ class FanqiePlugin extends NekoriBasePlugin {
 
   private chapterBooks = new Map<string, string>();
   private preferredProxy = '';
+
+  private getChapterBookId(itemId: string): string | undefined {
+    const cached = this.chapterBooks.get(itemId);
+    if (cached) return cached;
+
+    const saved: unknown = storage.get(CHAPTER_BOOKS_STORAGE_KEY);
+    const bookId = isRecord(saved) ? saved[itemId] : undefined;
+    if (typeof bookId !== 'string' || !/^\d+$/.test(bookId)) return undefined;
+    this.chapterBooks.set(itemId, bookId);
+    return bookId;
+  }
+
+  private rememberChapterBooks(bookId: string, itemIds: string[]): void {
+    const saved: unknown = storage.get(CHAPTER_BOOKS_STORAGE_KEY);
+    const books: UnknownRecord = isRecord(saved) ? { ...saved } : {};
+    let changed = false;
+    for (const itemId of itemIds) {
+      this.chapterBooks.set(itemId, bookId);
+      if (books[itemId] !== bookId) {
+        books[itemId] = bookId;
+        changed = true;
+      }
+    }
+    // Keep legacy chapter paths stable; the app saves those as chapter identities.
+    // A persisted lookup also works when a fresh runtime receives only a CAPTCHA.
+    if (changed) storage.set(CHAPTER_BOOKS_STORAGE_KEY, books);
+  }
 
   private getProxyUrls(): string[] {
     const configured = this.getSettingString(
@@ -898,10 +926,13 @@ class FanqiePlugin extends NekoriBasePlugin {
       );
     }
 
-    for (const chapter of chapters) {
-      const itemId = this.extractChapterId(chapter.path);
-      if (itemId) this.chapterBooks.set(itemId, bookId);
-    }
+    this.rememberChapterBooks(
+      bookId,
+      chapters.flatMap(chapter => {
+        const itemId = this.extractChapterId(chapter.path);
+        return itemId ? [itemId] : [];
+      }),
+    );
 
     const name =
       (typeof info.bookName === 'string' && info.bookName.trim()) || '';
@@ -1023,7 +1054,8 @@ class FanqiePlugin extends NekoriBasePlugin {
     const cookie = this.getCookieHeader();
     let bookId =
       chapterPath.match(/[?&]book_id=(\d+)/)?.[1] ||
-      this.chapterBooks.get(itemId);
+      this.getChapterBookId(itemId);
+    if (bookId) this.rememberChapterBooks(bookId, [itemId]);
     let html: string;
     try {
       html = await this.fetchTextStrict(chapterUrl, `${SITE}/`, cookie);
@@ -1043,7 +1075,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     const stateBookId = String(chapterData?.bookId ?? '');
     if (/^\d+$/.test(stateBookId)) {
       bookId = stateBookId;
-      this.chapterBooks.set(itemId, bookId);
+      this.rememberChapterBooks(bookId, [itemId]);
     }
 
     if (!state) {
@@ -1056,7 +1088,13 @@ class FanqiePlugin extends NekoriBasePlugin {
           type: 'novel',
           html:
             '<p>番茄小说触发了人机验证，请在浏览器中完成验证后重试。</p>' +
-            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>',
+            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>' +
+            (proxyAttempt.error
+              ? `<p>Proxy error: ${escapeHtml(proxyAttempt.error)}</p>`
+              : '') +
+            (!bookId
+              ? '<p>Chưa có mã truyện được lưu. Hãy tải lại thông tin truyện một lần để lưu mã cho những lần mở app sau.</p>'
+              : ''),
           checkpointMessage:
             'Fanqie verification challenge required in browser',
           noCache: true,

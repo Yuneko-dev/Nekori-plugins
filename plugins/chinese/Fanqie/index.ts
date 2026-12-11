@@ -143,7 +143,7 @@ class FanqiePlugin extends NekoriBasePlugin {
   name = 'Fanqie';
   icon = 'icon.png';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.3';
   contentType = ContentType.NOVEL;
   contentWarning = ContentWarning.UNSPECIFIED;
 
@@ -298,9 +298,6 @@ class FanqiePlugin extends NekoriBasePlugin {
     const stored = storage.get(key);
     return typeof stored === 'string' ? stored.trim() : fallback;
   }
-
-  private chapterBooks = new Map<string, string>();
-  private preferredProxy = '';
 
   private getProxyUrls(): string[] {
     const configured = this.getSettingString(
@@ -460,8 +457,6 @@ class FanqiePlugin extends NekoriBasePlugin {
   }> {
     const proxies = this.getProxyUrls();
     if (!proxies.length) return {};
-    const preferred = proxies.indexOf(this.preferredProxy);
-    if (preferred > 0) proxies.unshift(...proxies.splice(preferred, 1));
     const errors: string[] = [];
     for (const proxy of proxies) {
       let host = 'Proxy';
@@ -471,7 +466,6 @@ class FanqiePlugin extends NekoriBasePlugin {
         const payload = await this.fetchProxyPayload(url);
         const attempt = this.renderProxyPayload(payload, itemId);
         if (attempt.result) {
-          this.preferredProxy = proxy;
           return attempt;
         }
         errors.push(`${host}: ${attempt.error}`);
@@ -802,6 +796,7 @@ class FanqiePlugin extends NekoriBasePlugin {
   private extractChaptersFromVolumes(
     volumes: unknown,
     volumeNames: unknown,
+    bookId: string,
   ): Plugin.ChapterItem[] {
     if (!Array.isArray(volumes)) return [];
 
@@ -846,7 +841,7 @@ class FanqiePlugin extends NekoriBasePlugin {
 
         const chapter: Plugin.ChapterItem = {
           name: isPaid ? `🔒 ${rawTitle}` : rawTitle,
-          path: `/reader/${itemId}`,
+          path: `/reader/${itemId}?book_id=${bookId}`,
           releaseTime: this.formatReleaseTime(entry.firstPassTime),
           chapterNumber,
         };
@@ -883,6 +878,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     let chapters = this.extractChaptersFromVolumes(
       pageState?.chapterListWithVolume,
       pageState?.volumeNameList,
+      bookId,
     );
 
     if (!chapters.length) {
@@ -895,12 +891,8 @@ class FanqiePlugin extends NekoriBasePlugin {
       chapters = this.extractChaptersFromVolumes(
         dirData?.chapterListWithVolume,
         dirData?.volumeNameList,
+        bookId,
       );
-    }
-
-    for (const chapter of chapters) {
-      const itemId = this.extractChapterId(chapter.path);
-      if (itemId) this.chapterBooks.set(itemId, bookId);
     }
 
     const name =
@@ -1021,9 +1013,7 @@ class FanqiePlugin extends NekoriBasePlugin {
 
     const chapterUrl = `${SITE}/reader/${itemId}`;
     const cookie = this.getCookieHeader();
-    let bookId =
-      chapterPath.match(/[?&]book_id=(\d+)/)?.[1] ||
-      this.chapterBooks.get(itemId);
+    let bookId = chapterPath.match(/[?&]book_id=(\d+)/)?.[1];
     let html: string;
     try {
       html = await this.fetchTextStrict(chapterUrl, `${SITE}/`, cookie);
@@ -1043,7 +1033,6 @@ class FanqiePlugin extends NekoriBasePlugin {
     const stateBookId = String(chapterData?.bookId ?? '');
     if (/^\d+$/.test(stateBookId)) {
       bookId = stateBookId;
-      this.chapterBooks.set(itemId, bookId);
     }
 
     if (!state) {
@@ -1056,7 +1045,13 @@ class FanqiePlugin extends NekoriBasePlugin {
           type: 'novel',
           html:
             '<p>番茄小说触发了人机验证，请在浏览器中完成验证后重试。</p>' +
-            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>',
+            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>' +
+            (proxyAttempt.error
+              ? `<p>Proxy error: ${escapeHtml(proxyAttempt.error)}</p>`
+              : '') +
+            (!bookId
+              ? '<p>Đường dẫn chương chưa có book_id. Hãy tải lại truyện để cập nhật đường dẫn chương, rồi thử lại. Nếu vẫn gặp CAPTCHA, hãy xác minh Fanqie trong trình duyệt.</p>'
+              : ''),
           checkpointMessage:
             'Fanqie verification challenge required in browser',
           noCache: true,

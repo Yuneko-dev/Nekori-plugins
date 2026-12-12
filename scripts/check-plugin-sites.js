@@ -66,15 +66,16 @@ export function siteEntries(plugins, filterId, standaloneUrl) {
   for (const { plugin } of plugins) {
     if (filterId && plugin.id !== filterId) continue;
     if (
-      typeof plugin.site !== 'string' ||
-      !plugin.site.trim() ||
-      plugin.site === 'url'
+      typeof plugin.baseUrl !== 'string' ||
+      !plugin.baseUrl.trim() ||
+      plugin.baseUrl === 'url'
     )
       continue;
     const record = { id: plugin.id, name: plugin.name, lang: plugin.lang };
-    const existing = grouped.get(plugin.site);
+    const existing = grouped.get(plugin.baseUrl);
     if (existing) existing.plugins.push(record);
-    else grouped.set(plugin.site, { url: plugin.site, plugins: [record] });
+    else
+      grouped.set(plugin.baseUrl, { url: plugin.baseUrl, plugins: [record] });
   }
   return [...grouped.values()];
 }

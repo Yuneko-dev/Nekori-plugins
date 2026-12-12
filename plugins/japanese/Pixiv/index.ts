@@ -1,29 +1,30 @@
-import { fetchApi } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriPagePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterPage,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  ContentWarning,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { encodeHtmlEntities } from '@nekori/utils';
 
-import { Plugin } from '@/types/plugin';
+function timestamp(value: string | null | undefined) {
+  const ms = Date.parse(value || '');
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
 
-class PixivNovelPlugin extends NekoriPagePlugin {
-  id = 'pixiv.novel';
-  name = 'Pixiv Novel';
-  icon = 'icon.png';
-  site = 'https://www.pixiv.net';
-  version = '1.1.1';
-  contentType = ContentType.NOVEL;
-  contentWarning = ContentWarning.MIXED;
-
-  get imageRequestInit() {
-    return {
-      headers: {
-        'Referer': 'https://www.pixiv.net',
-      },
-      method: 'GET',
-    };
-  }
+class Pixiv {
+  constructor(private readonly ctx: Context) {}
 
   private headers: Record<string, string> = {
     'User-Agent':
@@ -36,7 +37,7 @@ class PixivNovelPlugin extends NekoriPagePlugin {
    * Fetch JSON from Pixiv AJAX API
    */
   private async fetchJson(url: string): Promise<any> {
-    const result = await fetchApi(url, { headers: this.headers });
+    const result = await this.ctx.fetch(url, { headers: this.headers });
     const json = await result.json();
     if (json.error) {
       if (json.message === 'Ranking could not be found. Please try again.') {
@@ -53,14 +54,13 @@ class PixivNovelPlugin extends NekoriPagePlugin {
    * Get popular novel series from genre page
    * Supports genre-specific and R-18 sub-category URLs
    */
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<Filters>,
-  ): Promise<Plugin.NovelItem[]> {
+  async browse(pageNo: number, filters: Values, term: string) {
+    if (term)
+      return this.searchByTitle(term, pageNo, String(filters.mode || 'all'));
     if (pageNo > 1) return [];
 
-    const mode = (options.filters?.mode?.value as string) || 'safe';
-    const genre = (options.filters?.genre?.value as string) || 'all';
+    const mode = (filters.mode as string) || 'safe';
+    const genre = (filters.genre as string) || 'all';
     if (
       (mode == 'safe' && (genre == 'male' || genre == 'female')) ||
       (mode == 'r18' && (genre == 'all' || genre == 'for_kids'))
@@ -69,12 +69,12 @@ class PixivNovelPlugin extends NekoriPagePlugin {
         `The genre ${genre} does not exist in mode: ${mode == 'safe' ? 'all ages' : 'r18'}`,
       );
     }
-    const url = new URL(`${this.site}/ajax/genre/novel/${genre}`);
+    const url = new URL(`${this.ctx.baseUrl}/ajax/genre/novel/${genre}`);
     url.searchParams.set('mode', mode);
     url.searchParams.set('lang', 'en');
     const body = await this.fetchJson(url.toString());
 
-    const novels: Plugin.NovelItem[] = [];
+    const novels: Work[] = [];
     const seriesList = body?.thumbnails?.novelSeries || [];
 
     for (const series of seriesList) {
@@ -88,7 +88,7 @@ class PixivNovelPlugin extends NekoriPagePlugin {
         : `/novel/series/${series.id}`;
 
       novels.push({
-        name: series.title || 'Untitled',
+        title: series.title || 'Untitled',
         path,
         cover: coverUrl,
       });
@@ -100,9 +100,7 @@ class PixivNovelPlugin extends NekoriPagePlugin {
   /**
    * Parse novel metadata - handles both series and oneshot novels
    */
-  async parseNovel(
-    novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
+  async details(novelPath: string): Promise<Details> {
     const seriesMatch = novelPath.match(/\/novel\/series\/(\d+)/);
 
     if (seriesMatch) {
@@ -124,15 +122,15 @@ class PixivNovelPlugin extends NekoriPagePlugin {
   private async parseSeriesNovel(
     seriesId: string,
     novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
+  ): Promise<Details> {
     // Get series metadata
     const seriesBody = await this.fetchJson(
-      `${this.site}/ajax/novel/series/${seriesId}?lang=en`,
+      `${this.ctx.baseUrl}/ajax/novel/series/${seriesId}?lang=en`,
     );
 
     // Get first page of chapters (30 per page)
     const contentBody = await this.fetchJson(
-      `${this.site}/ajax/novel/series_content/${seriesId}?limit=30&last_order=0&order_by=asc&lang=en`,
+      `${this.ctx.baseUrl}/ajax/novel/series_content/${seriesId}?limit=30&last_order=0&order_by=asc&lang=en`,
     );
 
     const coverUrl =
@@ -143,16 +141,16 @@ class PixivNovelPlugin extends NekoriPagePlugin {
 
     // Parse chapters from page.seriesContents
     const seriesContents = contentBody?.page?.seriesContents || [];
-    const chapters: Plugin.ChapterItem[] = seriesContents.map(
+    const chapters: Chapter[] = seriesContents.map(
       (item: any, index: number) => ({
-        name: item.title
+        title: item.title
           ? `#${index + 1} ${item.title}`
           : `Chapter ${index + 1}`,
         path: `/ajax/novel/${item.id}`,
-        chapterNumber: item.series?.contentOrder || index + 1,
-        releaseTime: item.uploadTimestamp
+        number: item.series?.contentOrder || index + 1,
+        releasedAt: item.uploadTimestamp
           ? new Date(item.uploadTimestamp * 1000).toISOString()
-          : '',
+          : undefined,
       }),
     );
 
@@ -168,16 +166,17 @@ class PixivNovelPlugin extends NekoriPagePlugin {
     let summary = seriesBody.caption || '';
     summary = summary.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
 
-    const novel: Plugin.SourceNovel & { totalPages: number } = {
+    const novel: Details = {
+      layout: ChapterLayout.Paged,
       path: novelPath,
-      name: seriesBody.title || 'Untitled',
-      author: seriesBody.userName || 'Unknown',
+      title: seriesBody.title || 'Untitled',
+      authors: [seriesBody.userName || 'Unknown'].filter(Boolean),
       summary,
-      genres: tags.join(','),
+      genres: tags,
       cover: coverUrl,
       status: seriesBody.isConcluded
-        ? NovelStatus.Completed
-        : NovelStatus.Ongoing,
+        ? WorkStatus.Completed
+        : WorkStatus.Ongoing,
       chapters,
       totalPages,
     };
@@ -191,9 +190,9 @@ class PixivNovelPlugin extends NekoriPagePlugin {
   private async parseOneshotNovel(
     novelId: string,
     novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
+  ): Promise<Details> {
     const body = await this.fetchJson(
-      `${this.site}/ajax/novel/${novelId}?lang=en`,
+      `${this.ctx.baseUrl}/ajax/novel/${novelId}?lang=en`,
     );
 
     const coverUrl = body.coverUrl || undefined;
@@ -203,19 +202,20 @@ class PixivNovelPlugin extends NekoriPagePlugin {
     let summary = body.description || '';
     summary = summary.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
 
-    const novel: Plugin.SourceNovel & { totalPages: number } = {
+    const novel: Details = {
+      layout: ChapterLayout.Paged,
       path: novelPath,
-      name: body.title || 'Untitled',
-      author: body.userName || 'Unknown',
+      title: body.title || 'Untitled',
+      authors: [body.userName || 'Unknown'].filter(Boolean),
       summary,
-      genres: tags.join(','),
+      genres: tags,
       cover: coverUrl,
-      status: NovelStatus.Completed,
+      status: WorkStatus.Completed,
       chapters: [
         {
-          name: body.title || 'Oneshot',
+          title: body.title || 'Oneshot',
           path: `/ajax/novel/${novelId}`,
-          releaseTime: body.createDate || '',
+          releasedAt: timestamp(body.createDate || ''),
         },
       ],
       totalPages: 1,
@@ -227,29 +227,29 @@ class PixivNovelPlugin extends NekoriPagePlugin {
   /**
    * Parse additional pages of chapters for series with 30+ chapters
    */
-  async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
+  async chapterPage(novelPath: string, page: number): Promise<ChapterPage> {
     const seriesMatch = novelPath.match(/\/novel\/series\/(\d+)/);
     if (!seriesMatch) return { chapters: [] };
 
     const seriesId = seriesMatch[1];
-    const pageNum = parseInt(page);
+    const pageNum = page;
     const lastOrder = (pageNum - 1) * 30;
 
     const contentBody = await this.fetchJson(
-      `${this.site}/ajax/novel/series_content/${seriesId}?limit=30&last_order=${lastOrder}&order_by=asc&lang=en`,
+      `${this.ctx.baseUrl}/ajax/novel/series_content/${seriesId}?limit=30&last_order=${lastOrder}&order_by=asc&lang=en`,
     );
 
     const seriesContents = contentBody?.page?.seriesContents || [];
-    const chapters: Plugin.ChapterItem[] = seriesContents.map(
+    const chapters: Chapter[] = seriesContents.map(
       (item: any, index: number) => ({
-        name: item.title
+        title: item.title
           ? `#${lastOrder + index + 1} ${item.title}`
           : `Chapter ${lastOrder + index + 1}`,
         path: `/ajax/novel/${item.id}`,
-        chapterNumber: item.series?.contentOrder || lastOrder + index + 1,
-        releaseTime: item.uploadTimestamp
+        number: item.series?.contentOrder || lastOrder + index + 1,
+        releasedAt: item.uploadTimestamp
           ? new Date(item.uploadTimestamp * 1000).toISOString()
-          : '',
+          : undefined,
       }),
     );
 
@@ -259,38 +259,39 @@ class PixivNovelPlugin extends NekoriPagePlugin {
   /**
    * Parse chapter content
    */
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     const novelIdMatch = chapterPath.match(/\/ajax\/novel\/(\d+)/);
     if (!novelIdMatch) throw new Error('Invalid chapter path');
 
     const body = await this.fetchJson(
-      `${this.site}/ajax/novel/${novelIdMatch[1]}?lang=en`,
+      `${this.ctx.baseUrl}/ajax/novel/${novelIdMatch[1]}?lang=en`,
     );
 
     const content = body?.content || '';
     return {
-      type: 'novel',
+      contentType: ContentType.Novel,
       html: `<div>${content
         .split('\n')
         .filter((line: string) => line.trim().length > 0)
         .map((line: string) => `<p>${encodeHtmlEntities(line.trim())}</p>`)
         .join('<br/>')}</div>`,
-      state: 'ready',
+      state: ChapterState.Ready,
     };
   }
 
   /**
    * Search novels by keyword
    */
-  async searchNovels(
+  private async searchByTitle(
     searchTerm: string,
     pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
+    mode: string,
+  ): Promise<Work[]> {
     const encodedTerm = encodeURIComponent(searchTerm);
-    const url = `${this.site}/ajax/search/novels/${encodedTerm}?word=${encodedTerm}&order=date_d&mode=all&p=${pageNo}&s_mode=s_tag&lang=en`;
+    const url = `${this.ctx.baseUrl}/ajax/search/novels/${encodedTerm}?word=${encodedTerm}&order=date_d&mode=${encodeURIComponent(mode)}&p=${pageNo}&s_mode=s_tag&lang=en`;
 
     const body = await this.fetchJson(url);
-    const novels: Plugin.NovelItem[] = [];
+    const novels: Work[] = [];
 
     // Novels from search results
     const data = body?.novel?.data || [];
@@ -306,7 +307,7 @@ class PixivNovelPlugin extends NekoriPagePlugin {
       seenPaths.add(path);
 
       novels.push({
-        name: item.title || 'Untitled',
+        title: item.title || 'Untitled',
         path,
         cover: item.url || undefined,
       });
@@ -317,93 +318,133 @@ class PixivNovelPlugin extends NekoriPagePlugin {
 
   resolveUrl(path: string, isNovel?: boolean): string {
     if (isNovel) {
-      return this.site + path;
+      return this.ctx.baseUrl + path;
     } else {
       // chapter path: /ajax/novel/<id> -> /novel/show.php?id=<id>
       return (
-        this.site +
+        this.ctx.baseUrl +
         `/novel/show.php?id=${path.replace('/ajax/novel/', '').trim()}`
       );
     }
   }
-
-  get filters(): Filters {
-    const getLabel = (jp: string, en: string) => `${jp} (${en})`;
-    return {
-      mode: {
-        type: FilterTypes.Picker,
-        label: getLabel('モード', 'Mode'),
-        value: 'safe',
-        options: [
-          { label: getLabel('全年齢', 'All Ages'), value: 'safe' },
-          {
-            label: getLabel('R-18 (※要ログイン)', 'R-18 (Login Required)'),
-            value: 'r18',
-          },
-        ],
-      },
-      genre: {
-        type: FilterTypes.Picker,
-        label: getLabel('ジャンル', 'Genre'),
-        value: 'all',
-        options: [
-          {
-            label: getLabel(
-              'すべて (全年齢のみ)',
-              'All Genres (All Ages Only)',
-            ),
-            value: 'all',
-          },
-          { label: getLabel('恋愛', 'Romance'), value: 'romance' },
-          {
-            label: getLabel('異世界ファンタジー', 'Isekai Fantasy'),
-            value: 'isekai_fantasy',
-          },
-          {
-            label: getLabel('現代ファンタジー', 'Contemporary Fantasy'),
-            value: 'contemporary_fantasy',
-          },
-          { label: getLabel('ミステリー', 'Mystery'), value: 'mystery' },
-          { label: getLabel('ホラー', 'Horror'), value: 'horror' },
-          { label: getLabel('SF', 'Sci-Fi'), value: 'sci-fi' },
-          { label: getLabel('純文学', 'Literature'), value: 'literature' },
-          { label: getLabel('ヒューマンドラマ', 'Drama'), value: 'drama' },
-          {
-            label: getLabel('歴史・時代', 'Historical pieces'),
-            value: 'historical_pieces',
-          },
-          { label: getLabel('ボーイズラブ', 'BL'), value: 'bl' },
-          { label: getLabel('百合', 'Yuri'), value: 'yuri' },
-          {
-            label: getLabel('童話 (全年齢のみ)', 'For Kids (All Ages Only)'),
-            value: 'for_kids',
-          },
-          { label: getLabel('詩', 'Poetry'), value: 'poetry' },
-          {
-            label: getLabel('ノンフィクション', 'Essays/non-fiction'),
-            value: 'non_fiction',
-          },
-          { label: getLabel('脚本', 'Screenplays'), value: 'screenplays' },
-          { label: getLabel('レビュー', 'Reviews'), value: 'reviews' },
-          { label: getLabel('その他', 'Other'), value: 'other' },
-          {
-            label: getLabel(
-              '男性に人気 (R18のみ)',
-              'Popular with male (R18 Only)',
-            ),
-            value: 'male',
-          },
-          {
-            label: getLabel(
-              '女性に人気 (R18のみ)',
-              'Popular with female (R18 Only)',
-            ),
-            value: 'female',
-          },
-        ],
-      },
-    } satisfies Filters;
-  }
 }
 
-export default new PixivNovelPlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+) {
+  const items = await new Pixiv(ctx).browse(page, filters, query.trim());
+  return { items, hasNextPage: !!query.trim() && items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'pixiv.novel',
+    name: 'Pixiv Novel',
+    version: '1.2.0',
+    baseUrl: 'https://www.pixiv.net',
+    assets: { icon: 'icon.png' },
+    contentWarning: ContentWarning.Mixed,
+    imageRequestInit: {
+      headers: {
+        'Referer': 'https://www.pixiv.net',
+      },
+      method: 'GET',
+    },
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters() {
+      const getLabel = (jp: string, en: string) => `${jp} (${en})`;
+      return [
+        {
+          key: 'mode',
+          label: getLabel('モード', 'Mode'),
+          type: InputType.Picker,
+          defaultValue: 'safe',
+          options: [
+            { label: getLabel('全年齢', 'All Ages'), value: 'safe' },
+            {
+              label: getLabel('R-18 (※要ログイン)', 'R-18 (Login Required)'),
+              value: 'r18',
+            },
+          ],
+        },
+        {
+          key: 'genre',
+          label: getLabel('ジャンル', 'Genre'),
+          type: InputType.Picker,
+          defaultValue: 'all',
+          options: [
+            {
+              label: getLabel(
+                'すべて (全年齢のみ)',
+                'All Genres (All Ages Only)',
+              ),
+              value: 'all',
+            },
+            { label: getLabel('恋愛', 'Romance'), value: 'romance' },
+            {
+              label: getLabel('異世界ファンタジー', 'Isekai Fantasy'),
+              value: 'isekai_fantasy',
+            },
+            {
+              label: getLabel('現代ファンタジー', 'Contemporary Fantasy'),
+              value: 'contemporary_fantasy',
+            },
+            { label: getLabel('ミステリー', 'Mystery'), value: 'mystery' },
+            { label: getLabel('ホラー', 'Horror'), value: 'horror' },
+            { label: getLabel('SF', 'Sci-Fi'), value: 'sci-fi' },
+            { label: getLabel('純文学', 'Literature'), value: 'literature' },
+            { label: getLabel('ヒューマンドラマ', 'Drama'), value: 'drama' },
+            {
+              label: getLabel('歴史・時代', 'Historical pieces'),
+              value: 'historical_pieces',
+            },
+            { label: getLabel('ボーイズラブ', 'BL'), value: 'bl' },
+            { label: getLabel('百合', 'Yuri'), value: 'yuri' },
+            {
+              label: getLabel('童話 (全年齢のみ)', 'For Kids (All Ages Only)'),
+              value: 'for_kids',
+            },
+            { label: getLabel('詩', 'Poetry'), value: 'poetry' },
+            {
+              label: getLabel('ノンフィクション', 'Essays/non-fiction'),
+              value: 'non_fiction',
+            },
+            { label: getLabel('脚本', 'Screenplays'), value: 'screenplays' },
+            { label: getLabel('レビュー', 'Reviews'), value: 'reviews' },
+            { label: getLabel('その他', 'Other'), value: 'other' },
+            {
+              label: getLabel(
+                '男性に人気 (R18のみ)',
+                'Popular with male (R18 Only)',
+              ),
+              value: 'male',
+            },
+            {
+              label: getLabel(
+                '女性に人気 (R18のみ)',
+                'Popular with female (R18 Only)',
+              ),
+              value: 'female',
+            },
+          ],
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Pixiv(ctx).details(path),
+    getChapterPage: ({ ctx, path, page }) =>
+      new Pixiv(ctx).chapterPage(path, page),
+    chapter: ({ ctx, path }) => new Pixiv(ctx).chapter(path),
+    resolveUrl: ({ ctx, path, kind }) =>
+      new Pixiv(ctx).resolveUrl(path, kind === 'work'),
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      listing(ctx, page, filters),
+    );
+  },
+);

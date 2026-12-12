@@ -1,16 +1,12 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { InputType, ValueField } from '@nekori/api/plugin';
 import React from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 
 type CheckboxFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.CheckboxGroup>;
-  };
-  value: string[];
+  filter: Extract<ValueField, { type: InputType.Checkbox }>;
+  value: readonly string[];
   set: (value: string[]) => void;
 };
 
@@ -25,9 +21,9 @@ export function CheckboxFilter({ filter, value, set }: CheckboxFilterProps) {
 
   return (
     <div className="space-y-3">
-      <Label className="text-sm font-medium">{filter.filter.label}</Label>
+      <Label className="text-sm font-medium">{filter.label}</Label>
       <div className="space-y-2">
-        {filter.filter.options.map(option => (
+        {filter.options.map(option => (
           <div key={option.value} className="flex items-center space-x-2">
             <Checkbox
               id={`${filter.key}-${option.value}`}

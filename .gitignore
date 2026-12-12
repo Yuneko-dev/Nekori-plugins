@@ -9,6 +9,7 @@ plugins/*/*\[*\]*.ts
 
 # generated plugin assets
 public/static/src/
+public/static/reader-v3/
 
 # ignore dist stuffs
 .js

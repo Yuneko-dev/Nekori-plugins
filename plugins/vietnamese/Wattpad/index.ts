@@ -1,12 +1,16 @@
-import { fetchApi, fetchText } from '@libs/fetch';
-import type { Filters } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  ChapterLayout,
+  ChapterState,
+  ContentWarning,
+  type Context,
+  definePlugin,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { load as loadCheerio } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 const SITE = 'https://www.wattpad.com';
 const PAGE_SIZE = 20;
@@ -200,163 +204,158 @@ function parseBrowseStories(html: string): WattpadStory[] {
   return [...stories.values()];
 }
 
-class WattpadPlugin extends NekoriBasePlugin {
-  id = 'wattpad';
-  name = 'Wattpad';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.0.4';
-  contentType = ContentType.NOVEL;
-  contentWarning = ContentWarning.MIXED;
-
-  filters = {
-    language: {
-      label: 'Ngôn ngữ truyện',
-      type: FilterTypes.Picker,
-      value: String(VIETNAMESE_LANGUAGE_ID),
-      options: WATTPAD_LANGUAGES,
-    },
-    genre: {
-      label: 'Thể loại',
-      type: FilterTypes.Picker,
-      value: '',
-      options: WATTPAD_GENRES,
-    },
-  } satisfies Filters;
-
-  private async fetchJson(url: string): Promise<unknown> {
-    const response = await fetchApi(url);
-    if (!response.ok)
-      throw new Error(`Wattpad request failed: HTTP ${response.status}`);
-    return response.json();
-  }
-
-  private getStoriesUrl(pageNo: number, language?: string): string {
-    const offset = Math.max(pageNo - 1, 0) * PAGE_SIZE;
-    const params = new URLSearchParams({
-      offset: String(offset),
-      limit: String(PAGE_SIZE),
-    });
-    if (language) params.set('language', language);
-    return `${SITE}/api/v3/stories?${params.toString()}`;
-  }
-
-  private getSearchUrl(pageNo: number, searchTerm: string): string {
-    const offset = Math.max(pageNo - 1, 0) * PAGE_SIZE;
-    const params = new URLSearchParams({
-      query: searchTerm.trim(),
-      language: String(VIETNAMESE_LANGUAGE_ID),
-      limit: String(PAGE_SIZE),
-      offset: String(offset),
-    });
-    return `${SITE}/v4/search/stories?${params.toString()}`;
-  }
-
-  private getBrowseUrl(pageNo: number, genre: string): string {
-    const url = new URL(`/stories/${encodeURIComponent(genre)}`, SITE);
-    if (pageNo > 1) url.searchParams.set('page', String(pageNo));
-    return url.toString();
-  }
-
-  private async fetchBrowseStories(
-    pageNo: number,
-    genre: string,
-  ): Promise<WattpadStory[]> {
-    const html = await fetchText(this.getBrowseUrl(pageNo, genre));
-    return parseBrowseStories(html);
-  }
-
-  private mapStories(stories: WattpadStory[]): Plugin.NovelItem[] {
-    return [...stories]
-      .sort(
-        (storyA, storyB) =>
-          getVietnameseScore(storyB) - getVietnameseScore(storyA),
-      )
-      .flatMap(story => {
-        if (!story.title || story.id == null) return [];
-        return [
-          {
-            name: story.title,
-            path: String(story.id),
-            cover: story.cover || undefined,
-          },
-        ];
-      });
-  }
-
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const genre = options?.filters?.genre?.value as string | undefined;
-    const language =
-      (options?.filters?.language?.value as string | undefined) ??
-      String(VIETNAMESE_LANGUAGE_ID);
-    if (genre) {
-      return this.mapStories(await this.fetchBrowseStories(pageNo, genre));
-    }
-
-    const response = await this.fetchJson(this.getStoriesUrl(pageNo, language));
-    return this.mapStories(getStories(response));
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const storyId = getId(novelPath);
-    const response = await this.fetchJson(
-      `${SITE}/api/v3/stories/${encodeURIComponent(storyId)}`,
-    );
-    if (!isWattpadStory(response)) {
-      throw new Error('Invalid Wattpad story response');
-    }
-    const story = response;
-    const chapters = getParts(story.parts)
-      .filter(part => part.draft !== true && Boolean(part.title))
-      .map((part, index) => ({
-        name: part.title as string,
-        path: String(part.id),
-        chapterNumber: index + 1,
-        ...(part.createDate ? { releaseTime: part.createDate } : {}),
-      }));
-
-    return {
-      name: story.title ?? storyId,
-      path: String(story.id),
-      cover: story.cover || undefined,
-      author: story.user?.name,
-      summary: story.description,
-      genres: Array.isArray(story.tags) ? story.tags.join(', ') : undefined,
-      status: story.completed ? NovelStatus.Completed : NovelStatus.Ongoing,
-      chapters,
-    };
-  }
-
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const chapterId = getId(chapterPath);
-    const response = await fetchApi(
-      `${SITE}/apiv2/storytext?id=${encodeURIComponent(chapterId)}`,
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Wattpad chapter request failed: HTTP ${response.status}`,
-      );
-    }
-    return { state: 'ready', type: 'novel', html: await response.text() };
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const query = searchTerm.trim();
-    if (!query) return [];
-    const response = await this.fetchJson(this.getSearchUrl(pageNo, query));
-    return this.mapStories(getStories(response));
-  }
-
-  resolveUrl(path: string, isNovel?: boolean): string {
-    const id = getId(path);
-    return isNovel ? `${SITE}/story/${id}` : `${SITE}/${id}`;
-  }
+async function fetchJson(ctx: Context, path: string): Promise<unknown> {
+  const response = await ctx.fetch(ctx.baseUrl + path);
+  if (!response.ok)
+    throw new Error('Wattpad request failed: HTTP ' + response.status);
+  return response.json();
 }
 
-export default new WattpadPlugin();
+function mapStories(stories: WattpadStory[]) {
+  return [...stories]
+    .sort((a, b) => getVietnameseScore(b) - getVietnameseScore(a))
+    .flatMap(story =>
+      story.title
+        ? [
+            {
+              title: story.title,
+              path: String(story.id),
+              cover: story.cover || undefined,
+            },
+          ]
+        : [],
+    );
+}
+
+async function list(
+  ctx: Context,
+  page: number,
+  options: { language: string; query?: string },
+) {
+  const offset = (page - 1) * PAGE_SIZE;
+  const params = new URLSearchParams({
+    offset: String(offset),
+    limit: String(PAGE_SIZE),
+  });
+  if (options.language) params.set('language', options.language);
+  if (options.query) params.set('query', options.query);
+  const endpoint = options.query ? '/v4/search/stories' : '/api/v3/stories';
+  const data = await fetchJson(ctx, endpoint + '?' + params);
+  const items = mapStories(getStories(data));
+  if (!isRecord(data) || !Array.isArray(data.stories))
+    return { items, hasNextPage: false };
+  const hasNextPage =
+    typeof data.total === 'number'
+      ? offset + PAGE_SIZE < data.total
+      : 'nextUrl' in data
+        ? Boolean(data.nextUrl)
+        : data.stories.length === PAGE_SIZE;
+  return { items, hasNextPage };
+}
+
+async function catalog(ctx: Context, page: number, filters: Values) {
+  if (!filters.genre)
+    return list(ctx, page, {
+      language: String(filters.language ?? VIETNAMESE_LANGUAGE_ID),
+    });
+  const url = new URL(
+    '/stories/' + encodeURIComponent(String(filters.genre)),
+    ctx.baseUrl,
+  );
+  if (page > 1) url.searchParams.set('page', String(page));
+  const response = await ctx.fetch(url.href);
+  const items = mapStories(
+    parseBrowseStories(response.ok ? await response.text() : ''),
+  );
+  return { items, hasNextPage: items.length > 0 };
+}
+
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'wattpad',
+    name: 'Wattpad',
+    assets: { icon: 'icon.png' },
+    baseUrl: SITE,
+    version: '1.1.0',
+    contentWarning: ContentWarning.Mixed,
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters: () => [
+      {
+        key: 'language',
+        label: 'Ngôn ngữ truyện',
+        type: InputType.Picker,
+        defaultValue: String(VIETNAMESE_LANGUAGE_ID),
+        options: WATTPAD_LANGUAGES,
+      },
+      {
+        key: 'genre',
+        label: 'Thể loại',
+        type: InputType.Picker,
+        defaultValue: '',
+        options: WATTPAD_GENRES,
+      },
+    ],
+    search({ ctx, page, query, filters }) {
+      const text = query.trim();
+      if (!text)
+        return Object.keys(filters).length
+          ? catalog(ctx, page, filters)
+          : { items: [], hasNextPage: false };
+      return list(ctx, page, {
+        query: text,
+        language: String(filters.language ?? VIETNAMESE_LANGUAGE_ID),
+      });
+    },
+    async details({ ctx, path }) {
+      const id = getId(path);
+      const story = await fetchJson(
+        ctx,
+        '/api/v3/stories/' + encodeURIComponent(id),
+      );
+      if (!isWattpadStory(story))
+        throw new Error('Invalid Wattpad story response');
+      const chapters = getParts(story.parts)
+        .filter(part => !part.draft && part.title)
+        .map((part, index) => {
+          const date = Date.parse(part.createDate || '');
+          return {
+            title: part.title!,
+            path: String(part.id),
+            number: index + 1,
+            releasedAt: Number.isFinite(date)
+              ? new Date(date).toISOString()
+              : undefined,
+          };
+        });
+      return {
+        title: story.title ?? id,
+        path: String(story.id),
+        cover: story.cover || undefined,
+        authors: story.user?.name ? [story.user.name] : [],
+        summary: story.description,
+        genres: story.tags?.filter(tag => typeof tag === 'string'),
+        status: story.completed ? WorkStatus.Completed : WorkStatus.Ongoing,
+        chapters,
+        layout: ChapterLayout.Flat,
+      };
+    },
+    async chapter({ ctx, path }) {
+      const response = await ctx.fetch(
+        ctx.baseUrl + '/apiv2/storytext?id=' + encodeURIComponent(getId(path)),
+      );
+      if (!response.ok)
+        throw new Error(
+          'Wattpad chapter request failed: HTTP ' + response.status,
+        );
+      return { state: ChapterState.Ready, html: await response.text() };
+    },
+    resolveUrl: ({ ctx, path, kind }) =>
+      ctx.baseUrl + (kind === 'work' ? '/story/' : '/') + getId(path),
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      catalog(ctx, page, filters),
+    );
+  },
+);

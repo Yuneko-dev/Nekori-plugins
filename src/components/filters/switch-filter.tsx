@@ -1,15 +1,11 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { InputType, ValueField } from '@nekori/api/plugin';
 import React from 'react';
 
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 
 type SwitchFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.Switch>;
-  };
+  filter: Extract<ValueField, { type: InputType.Switch }>;
   value: boolean;
   set: (value: boolean) => void;
 };
@@ -21,7 +17,7 @@ export function SwitchFilter({ filter, value, set }: SwitchFilterProps) {
         htmlFor={filter.key}
         className="text-sm font-medium cursor-pointer"
       >
-        {filter.filter.label}
+        {filter.label}
       </Label>
       <Switch id={filter.key} checked={value} onCheckedChange={set} />
     </div>

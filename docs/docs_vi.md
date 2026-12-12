@@ -582,35 +582,14 @@ npm run serve:dev
 
 `customJS` được bundle từ `webview/index.ts` hoặc `index.js`; `customCSS` được chép nguyên từ `webview/style.css`. Build lại assets sau khi sửa. Tên metadata không có đường dẫn được xuất dưới `public/static/src/<plugin.id>/`.
 
-Electron dev client dùng bản build được chép vào `public/static/novel-reader/`: runtime, declarations, CSS, widget VanJS và media engines offline. Build bình thường không cần repo Nekori bên cạnh hoặc npm dependency reader. Để cập nhật, chạy **trong app/tools/reader-runtime của Nekori**, rồi commit các file đã chép trong repo plugins:
-
-```sh
-npm run build
-node sync-dev-client.mjs /duong-dan/nekori-plugins
-```
-
-Trong repo plugins, `npm run build:reader` build adapter Electron từ các file cục bộ này; `build:prepare` đã gọi bước đó. Open Preview chạy runtime thật; F12 mở DevTools. Tổng hợp giọng nói Android, dịch/tóm tắt AI, tải chương và điều hướng giữa các chương thuộc host, chưa được triển khai trong preview độc lập này.
-
-### Cấu trúc file
-
-| Đường dẫn | Vai trò |
-| --- | --- |
-| `public/static/novel-reader/` | Bản `dist` chép từ app: runtime, assets, styles, declarations và media vendors. Commit các file này. |
-| `src/lib/reader-client.ts` | Adapter host Electron. |
-| `public/static/reader-client.js` | Adapter đã compile; import trực tiếp `./novel-reader/index.js`. |
-| `src/types/webview/index.d.ts` | Import declarations đã chép cho customJS của source. |
-
-Script chép cập nhật thư mục đầu tiên. Build dev client chỉ compile adapter, không build lại hay chép thêm runtime app.
+Bản xem thử Electron V3 dùng cùng gói `@nekori/reader` cục bộ với Android. Xem [cách chuẩn bị dự án](../README.md#development), rồi chạy `npm run build:reader`. Lệnh này đóng gói `src/lib/reader-client.ts` và tạo các tệp trong `public/static/reader-v3/`; không commit các tệp này. Nhấn F12 để mở DevTools. Bản xem thử không mô phỏng các dịch vụ riêng của Android.
 
 ### Reader API
 
-CustomJS chạy trong WebView, tách với Hermes dùng cho source plugin.
-Dùng global viết thường `window.nekori`; các helper `@libs/*` không được inject vào tài liệu này.
-`src/types/webview/index.d.ts` import declarations đã build từ app.
-Khi cần type có tên trong `plugins/<language>/<PluginName>/webview/index.ts`, dùng type-only import:
+CustomJS chạy trong tài liệu xem thử, tách biệt với mã nguồn plugin. Dùng `window.nekori` ở đây. `src/types/webview/index.d.ts` lấy khai báo từ gói dùng chung. Khi cần dùng kiểu có tên, import bằng `type`:
 
 ```ts
-import type { ReaderApi, DashConfig } from '../../../../public/static/novel-reader/index.js';
+import type { ReaderApi, DashConfig } from '@nekori/reader';
 ```
 
 Global được tạo trước khi các controller khởi tạo xong.

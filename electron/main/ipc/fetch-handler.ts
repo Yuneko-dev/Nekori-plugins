@@ -1,10 +1,15 @@
 import { ipcMain, net } from 'electron';
+import { parseSetCookie } from '../../lib/parse-cookie';
 import { getEffectiveUserAgent } from './settings-handler';
 import { customSession } from '../main';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-export async function performNetRequest(url: string, init?: any) {
+export async function performNetRequest(
+  url: string,
+  init?: any,
+  signal?: AbortSignal,
+) {
   const incomingHeaders = init?.headers || {};
 
   // Build merged headers from defaults + plugin-provided (Cookie handled separately)
@@ -106,7 +111,7 @@ export async function performNetRequest(url: string, init?: any) {
       init?.body &&
       (init.body instanceof Uint8Array || Buffer.isBuffer(init.body))
     ) {
-      if (!headerEntries['Content-Type']) {
+      if (!headerEntries['Content-Type'] && !headerEntries['content-type']) {
         request.setHeader('Content-Type', 'application/octet-stream');
       }
     }
@@ -119,6 +124,16 @@ export async function performNetRequest(url: string, init?: any) {
       );
     }, REQUEST_TIMEOUT_MS);
 
+    const cancel = () => {
+      clearTimeout(timer);
+      request.abort();
+      reject(new Error('Request aborted'));
+    };
+    if (signal?.aborted) {
+      cancel();
+      return;
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
     request.on('response', response => {
       clearTimeout(timer);
 
@@ -170,66 +185,47 @@ export async function performNetRequest(url: string, init?: any) {
   });
 }
 
-ipcMain.handle('fetch:request', async (_e, url: string, init?: any) => {
-  const responseData = await performNetRequest(url, init);
-
-  const bodyBuffer = await new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    responseData.stream.on('data', (chunk: Buffer) => chunks.push(chunk));
-    responseData.stream.on('end', () => resolve(Buffer.concat(chunks)));
-    responseData.stream.on('error', reject);
-  });
-
-  return {
-    status: responseData.statusCode,
-    statusText: responseData.statusMessage,
-    headers: responseData.headers,
-    body: bodyBuffer.toString('base64'),
-    url: responseData.finalUrl,
-    redirects: responseData.redirects,
-  };
+const inflight = new Map<string, AbortController>();
+ipcMain.handle('fetch:abort', (event, requestId: string) => {
+  inflight.get(event.sender.id + ':' + requestId)?.abort();
 });
 
-/** Parse a raw Set-Cookie header into Electron's CookiesSetDetails. */
-function parseSetCookie(
-  raw: string,
-  requestUrl: string,
-): Electron.CookiesSetDetails {
-  const parts = raw.split(';').map(s => s.trim());
-  const [nameVal, ...attrs] = parts;
-  const eqIdx = nameVal.indexOf('=');
+ipcMain.handle(
+  'fetch:request',
+  async (event, url: string, init?: any, requestId?: string) => {
+    const key = event.sender.id + ':' + requestId;
+    const controller = new AbortController();
+    if (requestId) inflight.set(key, controller);
+    try {
+      const responseData = await performNetRequest(
+        url,
+        init,
+        controller.signal,
+      );
 
-  const details: Electron.CookiesSetDetails = {
-    url: requestUrl,
-    name: nameVal.substring(0, eqIdx),
-    value: nameVal.substring(eqIdx + 1),
-  };
+      const bodyBuffer = await new Promise<Buffer>((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        const cancel = () => reject(new Error('Request aborted'));
+        if (controller.signal.aborted) {
+          cancel();
+          return;
+        }
+        controller.signal.addEventListener('abort', cancel, { once: true });
+        responseData.stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        responseData.stream.on('end', () => resolve(Buffer.concat(chunks)));
+        responseData.stream.on('error', reject);
+      });
 
-  for (const attr of attrs) {
-    const lower = attr.toLowerCase();
-    if (lower.startsWith('domain=')) {
-      details.domain = attr.substring(7);
-    } else if (lower.startsWith('path=')) {
-      details.path = attr.substring(5);
-    } else if (lower === 'secure') {
-      details.secure = true;
-    } else if (lower === 'httponly') {
-      details.httpOnly = true;
-    } else if (lower.startsWith('max-age=')) {
-      const maxAge = parseInt(attr.substring(8));
-      if (!isNaN(maxAge)) details.expirationDate = Date.now() / 1000 + maxAge;
-    } else if (lower.startsWith('expires=')) {
-      const ts = new Date(attr.substring(8)).getTime();
-      if (!isNaN(ts)) details.expirationDate = ts / 1000;
-    } else if (lower.startsWith('samesite=')) {
-      const ss = attr.substring(9).toLowerCase();
-      if (ss === 'lax' || ss === 'strict' || ss === 'no_restriction') {
-        details.sameSite = ss;
-      } else if (ss === 'none') {
-        details.sameSite = 'no_restriction';
-      }
+      return {
+        status: responseData.statusCode,
+        statusText: responseData.statusMessage,
+        headers: responseData.headers,
+        body: bodyBuffer.toString('base64'),
+        url: responseData.finalUrl,
+        redirects: responseData.redirects,
+      };
+    } finally {
+      if (requestId) inflight.delete(key);
     }
-  }
-
-  return details;
-}
+  },
+);

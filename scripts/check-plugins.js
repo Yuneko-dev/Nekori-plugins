@@ -34,7 +34,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    'check:plugins [--plugin ID] [--query TEXT] [--novel PATH] [--chapter PATH]\n  [--config FILE] [--timeout MS] [--output FILE] [--list] [--debug]\n  [--method NAME --args JSON|--args-file FILE] [--inspect]\n  [--dns-mode secure|automatic|off] [--doh HTTPS_URL] [--no-ech]\nConfig: {"plugin.id":{"settings":{},"query":"...","novel":"...","chapter":"...","method":"parseNovel","args":["/path"]}}\n--method invokes only the selected method; --debug prints redacted diagnostics for either smoke or single-method checks. --inspect opens DevTools for one plugin/method and waits until you close the window.',
+    'check:plugins [--plugin ID] [--query TEXT] [--novel PATH] [--chapter PATH]\n  [--config FILE] [--timeout MS] [--output FILE] [--list] [--debug]\n  [--method NAME --args JSON|--args-file FILE] [--inspect]\n  [--dns-mode secure|automatic|off] [--doh HTTPS_URL] [--no-ech]\nConfig: {"plugin.id":{"settings":{},"query":"...","novel":"...","chapter":"...","method":"details","args":[{"path":"/path"}]}}\n--method invokes only the selected method; --debug prints redacted diagnostics for either smoke or single-method checks. --inspect opens DevTools for one plugin/method and waits until you close the window.',
   );
 } else {
   try {
@@ -71,11 +71,15 @@ if (values.help) {
       if (values.method && selected.length !== 1)
         throw new Error('Select one --plugin when using --method/--args');
       const validMethods = new Set([
-        'popularNovels',
-        'searchNovels',
-        'parseNovel',
-        'parsePage',
-        'parseChapter',
+        'homepage',
+        'homepageAction',
+        'search',
+        'details',
+        'getChapterPage',
+        'chapter',
+        'filters',
+        'settings',
+        'filterSuggestions',
         'resolveUrl',
       ]);
       const requestedMethods = selected
@@ -121,18 +125,13 @@ if (values.help) {
         )
           throw new Error(`Config args for ${plugin.id} requires a method`);
       }
-      const plugins = selected.map(({ dir, plugin }) => ({
+      const plugins = selected.map(({ file, plugin }) => ({
         id: plugin.id,
         name: plugin.name,
-        entry: `/${dir.replaceAll('\\', '/')}/index.ts`,
+        entry: '/' + file,
         options: {
           id: plugin.id,
           timeout,
-          defaults: Object.fromEntries(
-            Object.entries(plugin.pluginSettings || {}).map(
-              ([key, setting]) => [key, setting.value],
-            ),
-          ),
           settings: config[plugin.id]?.settings || {},
           query: values.query || config[plugin.id]?.query,
           novel: values.novel || config[plugin.id]?.novel,
@@ -207,7 +206,7 @@ if (values.help) {
           console.error('Plugin check process exceeded its total time limit');
           process.exit(1);
         },
-        plugins.length * (timeout * 8 + 15000) + 60000,
+        plugins.length * (timeout * 10 + 15000) + 60000,
       );
       watchdog.unref();
       if (plugins.some(plugin => plugin.options.inspect))

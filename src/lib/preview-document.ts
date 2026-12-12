@@ -1,12 +1,8 @@
-import type { Plugin } from '@/types/plugin';
-
-import type {
-  ReaderConfig,
-  VideoType,
-} from '../../public/static/novel-reader/index.js';
+import type { ChapterResult } from '@nekori/api/plugin';
+import type { ReaderConfig, VideoType } from '@nekori/reader';
 
 type PreviewDocumentOptions = {
-  chapter: Plugin.ChapterContent;
+  chapter: ChapterResult;
   title?: string;
   chapterPath: string;
   pluginId: string;
@@ -24,7 +20,7 @@ const escapeHtml = (value: string) =>
       ] as string,
   );
 const staticUrl = (relative: string) =>
-  new URL('/public/static/' + relative, window.location.origin).href;
+  new URL('/static/' + relative, window.location.origin).href;
 
 /** Uses the app's built runtime and public config, with Electron implementing host actions. */
 export function buildPreviewDocument({
@@ -37,7 +33,10 @@ export function buildPreviewDocument({
   customJS,
   dark,
 }: PreviewDocumentOptions): string {
-  const metadata = new DOMParser().parseFromString(chapter.html, 'text/html');
+  const metadata = new DOMParser().parseFromString(
+    chapter.html ?? '',
+    'text/html',
+  );
   const meta = (name: string) =>
     metadata.querySelector<HTMLMetaElement>('meta[name="nekori-' + name + '"]')
       ?.content ?? '';
@@ -47,6 +46,7 @@ export function buildPreviewDocument({
   const config: ReaderConfig = {
     documentId: crypto.randomUUID(),
     mode: 'reader',
+    contentType: chapter.contentType,
     novel: { id: pluginId, name: title, path: '' },
     chapter: { id: '1', name: title, path: chapterPath, progress: 0 },
     nextChapter: null,
@@ -77,7 +77,7 @@ export function buildPreviewDocument({
       labels: { tts: 'TTS', imageClose: 'Close image' },
     },
     context: { sourceBaseUrl, sourceId: pluginId },
-    ...(chapter.type === 'video'
+    ...(chapter.contentType === 'video'
       ? {
           player: {
             mode: 'playback' as const,
@@ -100,7 +100,7 @@ export function buildPreviewDocument({
       : {}),
   };
   config.chapters = [config.chapter];
-  const assets = 'novel-reader/';
+  const assets = 'reader-v3/';
   return (
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>' +
@@ -116,7 +116,7 @@ export function buildPreviewDocument({
     '; --md-sys-color-primary: #8252ff; --md-sys-color-error: ' +
     (dark ? '#ffb4ab' : '#ba1a1a') +
     '; }</style>' +
-    (chapter.type === 'video'
+    (chapter.contentType === 'video'
       ? '<script src="' +
         staticUrl(assets + 'vendor/hls.min.js') +
         '"></script><script src="' +
@@ -127,12 +127,12 @@ export function buildPreviewDocument({
       ? '<link rel="stylesheet" href="' + staticUrl(customCSS) + '">'
       : '') +
     '<script id="nekori-reader-config" type="application/json">' +
-    JSON.stringify(config).replace(/</g, '\u003c') +
+    JSON.stringify(config).replace(/</g, '\\u003c') +
     '</script></head><body>' +
     '<main id="nekori-reader" class="nekori-reader" data-nekori-reader-root><nekori-chapter class="nekori-chapter" data-nekori-chapter-id="1" data-nekori-chapter-path="' +
     escapeHtml(chapterPath) +
     '">' +
-    chapter.html +
+    (chapter.html ?? '') +
     '</nekori-chapter></main>' +
     (customJS
       ? '<script id="nekori-source-script" type="application/json" data-src="' +
@@ -140,7 +140,7 @@ export function buildPreviewDocument({
         '"></script>'
       : '') +
     '<script type="module" src="' +
-    staticUrl('reader-client.js') +
+    staticUrl(assets + 'reader-client.js') +
     '"></script></body></html>'
   );
 }

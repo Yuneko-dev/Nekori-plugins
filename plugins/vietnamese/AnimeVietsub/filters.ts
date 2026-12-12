@@ -1,10 +1,11 @@
-import { type Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
-export default {
-  category: {
-    type: FilterTypes.Picker,
+export default [
+  {
+    key: 'category',
+    type: InputType.Picker,
     label: 'Thể loại',
-    value: 'all',
+    defaultValue: 'all',
     options: [
       { label: 'Tất cả', value: 'all' },
       { label: 'Anime lẻ (Movie/OVA)', value: 'list-le' },
@@ -14,10 +15,11 @@ export default {
       { label: 'Anime Sắp Chiếu', value: 'list-sap-chieu' },
     ],
   },
-  genre: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'genre',
+    type: InputType.Checkbox,
     label: 'Thể loại',
-    value: [],
+    defaultValue: [],
     options: [
       {
         label: 'Action',
@@ -209,10 +211,11 @@ export default {
       },
     ],
   },
-  season: {
-    type: FilterTypes.Picker,
+  {
+    key: 'season',
+    type: InputType.Picker,
     label: 'Season - Mùa',
-    value: 'all',
+    defaultValue: 'all',
     options: [
       { label: 'Tất cả', value: 'all' },
       { label: 'Mùa Đông', value: 'winter' },
@@ -221,10 +224,11 @@ export default {
       { label: 'Mùa Thu', value: 'autumn' },
     ],
   },
-  year: {
-    type: FilterTypes.Picker,
+  {
+    key: 'year',
+    type: InputType.Picker,
     label: 'Năm phát hành',
-    value: 'all',
+    defaultValue: 'all',
     options: [
       { label: 'Tất cả', value: 'all' },
       { label: '2026', value: '2026' },
@@ -244,10 +248,11 @@ export default {
       { label: 'Cũ hơn', value: 'older-2013' },
     ],
   },
-  ageRating: {
-    type: FilterTypes.Picker,
+  {
+    key: 'ageRating',
+    type: InputType.Picker,
     label: 'Phân loại độ tuổi',
-    value: 'all',
+    defaultValue: 'all',
     options: [
       { label: 'Tất cả', value: 'all' },
       {
@@ -275,10 +280,11 @@ export default {
       },
     ],
   },
-  country: {
-    type: FilterTypes.Picker,
+  {
+    key: 'country',
+    type: InputType.Picker,
     label: 'Quốc gia',
-    value: 'all',
+    defaultValue: 'all',
     options: [
       { label: 'Tất cả', value: 'all' },
       { label: 'Nhật Bản', value: 'jp' },
@@ -289,10 +295,11 @@ export default {
       { label: 'Đài Loan', value: 'tw' },
     ],
   },
-  sort: {
-    type: FilterTypes.Picker,
+  {
+    key: 'sort',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: 'view',
+    defaultValue: 'view',
     options: [
       { label: 'Mới nhất', value: 'latest' },
       { label: 'Tên A-Z', value: 'nameaz' },
@@ -301,4 +308,4 @@ export default {
       { label: 'Nhiều lượt bình chọn', value: 'rating' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

@@ -1,38 +1,31 @@
+import type { Chapter, Details } from '@nekori/api/plugin';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { requireReadyChapter } from '@/lib/chapter-content';
 import { createEpub, downloadBlob } from '@/lib/epub';
-import { Plugin } from '@/types/plugin';
+import type { DevSource } from '@/lib/v3-host';
 
 type UseEpubExportOptions = {
-  plugin: Plugin.PluginSource | null;
-  sourceNovel: (Plugin.SourceNovel & { totalPages?: number }) | undefined;
-  chapters: Plugin.ChapterItem[];
-  novelPath: string;
+  plugin: DevSource | null;
+  sourceNovel: Details | undefined;
 };
 
-export function useEpubExport({
-  plugin,
-  sourceNovel,
-  chapters,
-  novelPath,
-}: UseEpubExportOptions) {
+export function useEpubExport({ plugin, sourceNovel }: UseEpubExportOptions) {
   const [isExporting, setIsExporting] = useState(false);
 
   const exportEpub = async () => {
-    if (!plugin || !sourceNovel || chapters.length === 0) {
+    if (!plugin || !sourceNovel) {
       toast.error('No novel or chapters available to export');
       return;
     }
 
     setIsExporting(true);
     const toastId = toast.loading('Starting EPUB export...', {
-      description: `Preparing to export ${chapters.length} chapters`,
+      description: sourceNovel.title,
     });
 
     try {
-      const allChapters: Plugin.ChapterItem[] = [];
+      const allChapters: Chapter[] = [...sourceNovel.chapters];
 
       if (sourceNovel.totalPages && sourceNovel.totalPages > 1) {
         toast.loading('Fetching all chapters...', {
@@ -40,29 +33,28 @@ export function useEpubExport({
           description: `Found ${sourceNovel.totalPages} pages`,
         });
 
-        for (let page = 1; page <= sourceNovel.totalPages; page++) {
-          try {
-            const pageResult = await (plugin as Plugin.PagePlugin).parsePage(
-              novelPath,
-              page.toString(),
-            );
-            allChapters.push(...pageResult.chapters);
-
-            toast.loading('Fetching chapters...', {
-              id: toastId,
-              description: `Page ${page}/${sourceNovel.totalPages} - ${allChapters.length} chapters collected`,
-            });
-          } catch (error) {
-            console.error(`Error fetching page ${page}:`, error);
-          }
+        for (let page = 2; page <= sourceNovel.totalPages; page++) {
+          const pageResult = await plugin.getChapterPage({
+            path: sourceNovel.path,
+            page,
+          });
+          allChapters.push(...pageResult.chapters);
+          toast.loading('Fetching chapters...', {
+            id: toastId,
+            description:
+              'Page ' +
+              page +
+              '/' +
+              sourceNovel.totalPages +
+              ' - ' +
+              allChapters.length +
+              ' chapters collected',
+          });
         }
-      } else {
-        allChapters.push(...chapters);
       }
 
       if (allChapters.length === 0) {
         toast.error('No chapters found to export', { id: toastId });
-        setIsExporting(false);
         return;
       }
 
@@ -79,35 +71,24 @@ export function useEpubExport({
 
       for (let i = 0; i < allChapters.length; i++) {
         const chapter = allChapters[i];
-        try {
-          const content = requireReadyChapter(
-            await plugin.parseChapter(chapter.path),
-            plugin.isNekoriPlugin === true,
+        const content = await plugin.chapter({
+          path: chapter.path,
+          work: sourceNovel.path,
+        });
+        if (content.state === 'checkpoint') throw new Error(content.message);
+        if (content.noCache || !content.html)
+          throw new Error(
+            'This chapter cannot be saved to EPUB: ' + chapter.title,
           );
-          chapterContents.push({
-            title: chapter.name,
-            content: content || '<p>No content available</p>',
-            path: chapter.path,
-          });
-
-          const progress = Math.round(((i + 1) / allChapters.length) * 100);
-          toast.loading('Fetching chapter content...', {
-            id: toastId,
-            description: `${i + 1}/${allChapters.length} chapters processed (${progress}%)`,
-          });
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            error.message.startsWith('CHECK_BLOCKED ')
-          )
-            throw error;
-          console.error(`Error fetching chapter ${i + 1}:`, error);
-          chapterContents.push({
-            title: chapter.name,
-            content: `<p>Error: Failed to fetch chapter content</p>`,
-            path: chapter.path,
-          });
-        }
+        chapterContents.push({
+          title: chapter.title,
+          content: content.html,
+          path: chapter.path,
+        });
+        toast.loading('Fetching chapter content...', {
+          id: toastId,
+          description: i + 1 + '/' + allChapters.length + ' chapters processed',
+        });
       }
 
       toast.loading('Generating EPUB file...', {
@@ -115,26 +96,24 @@ export function useEpubExport({
         description: 'Creating EPUB structure',
       });
 
-      let coverUrl = sourceNovel.cover;
-      if (coverUrl && plugin.resolveUrl) {
-        coverUrl = plugin.resolveUrl(coverUrl, true);
-      } else if (
-        coverUrl &&
-        !coverUrl.startsWith('http://') &&
-        !coverUrl.startsWith('https://')
-      ) {
-        coverUrl = coverUrl.startsWith('/') ? coverUrl : '/' + coverUrl;
+      let coverUrl: string | undefined;
+      if (sourceNovel.cover) {
+        try {
+          coverUrl = new URL(sourceNovel.cover, plugin.baseUrl).href;
+        } catch {
+          /* optional cover */
+        }
       }
 
       const epubBlob = await createEpub(chapterContents, {
-        title: sourceNovel.name,
-        author: sourceNovel.author,
+        title: sourceNovel.title,
+        author: sourceNovel.authors?.join(', '),
         description: sourceNovel.summary,
         cover: coverUrl,
         language: 'en',
       });
 
-      const filename = `${sourceNovel.name.replace(/[^a-z0-9]/gi, '_')}.epub`;
+      const filename = `${sourceNovel.title.replace(/[^a-z0-9]/gi, '_')}.epub`;
       downloadBlob(epubBlob, filename);
 
       toast.success('EPUB exported successfully!', {

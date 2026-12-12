@@ -1,8 +1,20 @@
-import { fetchApi, fetchText } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { get, setFromResponse } from '@nekori/cookie';
-import { NekoriBasePlugin } from '@nekori/plugin';
 import {
   Buffer,
   encodeHtmlEntities,
@@ -11,27 +23,24 @@ import {
 } from '@nekori/utils';
 import { load as loadCheerio } from 'cheerio';
 
-import { Plugin } from '@/types/plugin';
-
 // https://t.me/s/newtoki_url
 const SITE = 'https://toki34.com';
 
-class NewtokiPlugin extends NekoriBasePlugin {
-  id = 'newtoki.novel';
-  name = 'Newtoki';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.1.2';
+function timestamp(value: string | null | undefined) {
+  const ms = Date.parse(value || '');
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
 
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: SITE + '/',
-    },
-  };
+class Newtoki {
+  constructor(private readonly ctx: Context) {}
 
+  private async fetchText(url: string, init: Parameters<Context['fetch']>[1]) {
+    const response = await this.ctx.fetch(url, init);
+    return response.ok ? response.text() : '';
+  }
   private defaultHeaders(): Record<string, string> {
     return {
-      'Referer': this.site,
+      'Referer': this.ctx.baseUrl,
       'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     };
@@ -79,8 +88,8 @@ class NewtokiPlugin extends NekoriBasePlugin {
   }
 
   // --- Novel list parsing ---
-  private parseNovelList($: any): Plugin.NovelItem[] {
-    const novels: Plugin.NovelItem[] = [];
+  private parseNovelList($: any): Work[] {
+    const novels: Work[] = [];
 
     $('a.novel-card').each((_i: number, el: any) => {
       const $el = $(el);
@@ -89,102 +98,34 @@ class NewtokiPlugin extends NekoriBasePlugin {
       const cover = $el.find('.nv-thumb img').attr('src') || undefined;
 
       if (name && path) {
-        novels.push({ name, path, cover });
+        novels.push({ title: name, path, cover });
       }
     });
 
     return novels;
   }
 
-  get filters(): Filters {
-    const getLabel = (kr: string, en: string) => `${kr} (${en})`;
-    return {
-      sort: {
-        type: FilterTypes.Picker,
-        label: getLabel('정렬', 'Sort'),
-        value: '',
-        options: [
-          { label: getLabel('최신순', 'Latest'), value: '' },
-          { label: getLabel('북마크순', 'Bookmarks'), value: 'bookmarks' },
-          { label: getLabel('조회순', 'Views'), value: 'views' },
-        ],
-      },
-      genre: {
-        type: FilterTypes.Picker,
-        label: getLabel('장르', 'Genre'),
-        value: '',
-        options: [
-          { label: getLabel('전체', 'All'), value: '' },
-          { label: getLabel('판타지', 'Fantasy'), value: '판타지' },
-          { label: getLabel('무협', 'Martial Arts'), value: '무협' },
-          { label: getLabel('19금', 'Adult (19+)'), value: '19금' },
-          { label: getLabel('현대', 'Modern'), value: '현대' },
-          { label: getLabel('로맨스', 'Romance'), value: '로맨스' },
-          {
-            label: getLabel('로맨스 판타지', 'Romance Fantasy'),
-            value: '로맨스 판타지',
-          },
-          { label: 'BL', value: 'BL' },
-          { label: getLabel('라노벨', 'Light Novel'), value: '라노벨' },
-          { label: getLabel('기타', 'Other'), value: '기타' },
-        ],
-      },
-      platform: {
-        type: FilterTypes.Picker,
-        label: getLabel('플랫폼', 'Platform'),
-        value: '',
-        options: [
-          { label: getLabel('전체', 'All'), value: '' },
-          {
-            label: getLabel('직접 업로드', 'Direct Upload'),
-            value: '직접 업로드',
-          },
-          { label: getLabel('노벨피아', 'Novelpia'), value: '노벨피아' },
-          { label: getLabel('북토끼', 'Booktoki'), value: '북토끼' },
-          { label: getLabel('문피아', 'Munpia'), value: '문피아' },
-          { label: getLabel('조아라', 'Joara'), value: '조아라' },
-          {
-            label: getLabel('카카오페이지', 'KakaoPage'),
-            value: '카카오페이지',
-          },
-          {
-            label: getLabel('네이버 시리즈', 'Naver Series'),
-            value: '네이버 시리즈',
-          },
-          { label: getLabel('리디북스', 'Ridibooks'), value: '리디북스' },
-          { label: getLabel('기타', 'Other'), value: '기타' },
-        ],
-      },
-    } satisfies Filters;
-  }
-
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<Filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const { filters } = options;
-
-    const url = new URL(`${this.site}/novel`);
+  async browse(pageNo: number, filters: Values, term: string) {
+    const url = new URL(`${this.ctx.baseUrl}/novel`);
 
     if (pageNo > 1) {
       url.searchParams.set('page', pageNo.toString());
     }
 
-    if (options.showLatestNovels) {
-      // Latest mode - no sort param needed, default is latest
-    } else if (filters) {
-      if (filters.sort?.value) {
-        url.searchParams.set('sort', filters.sort.value as string);
+    if (term) url.searchParams.set('q', term);
+    if (filters) {
+      if (filters.sort as string) {
+        url.searchParams.set('sort', filters.sort as string);
       }
-      if (filters.genre?.value) {
-        url.searchParams.set('g', filters.genre.value as string);
+      if (filters.genre as string) {
+        url.searchParams.set('g', filters.genre as string);
       }
-      if (filters.platform?.value) {
-        url.searchParams.set('p', filters.platform.value as string);
+      if (filters.platform as string) {
+        url.searchParams.set('p', filters.platform as string);
       }
     }
 
-    const body = await fetchText(url.toString(), {
+    const body = await this.fetchText(url.toString(), {
       headers: this.defaultHeaders(),
     });
     if (!body) {
@@ -199,9 +140,9 @@ class NewtokiPlugin extends NekoriBasePlugin {
     return novels;
   }
 
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const url = `${this.site}${novelPath}`;
-    const body = await fetchText(url, { headers: this.defaultHeaders() });
+  async details(novelPath: string): Promise<Details> {
+    const url = `${this.ctx.baseUrl}${novelPath}`;
+    const body = await this.fetchText(url, { headers: this.defaultHeaders() });
     if (!body) {
       throw new Error(
         'This website is using Cloudflare to protect against malicious bots. Use WebView to bypass it.',
@@ -221,10 +162,10 @@ class NewtokiPlugin extends NekoriBasePlugin {
     const genres = $('section.novel-detail .hero-v2-tags a')
       .map((_i: number, el: any) => $(el).text().replace('#', '').trim())
       .get()
-      .join(',');
+      .filter(Boolean);
 
     // Parse chapters
-    const chapters: Plugin.ChapterItem[] = [];
+    const chapters: Chapter[] = [];
     $('ul.novel-eps > li').each((_i: number, el: any) => {
       const $el = $(el);
       const chapterLink = $el.find('a');
@@ -235,10 +176,11 @@ class NewtokiPlugin extends NekoriBasePlugin {
 
       if (chapterPath) {
         chapters.push({
-          name: chapterName || `${epNum}화`,
+          title: chapterName || `${epNum}화`,
           path: chapterPath,
-          releaseTime: this.convertDate(releaseTime),
-          chapterNumber: epNum ? parseInt(epNum) : undefined,
+          releasedAt: this.convertDate(releaseTime),
+          number:
+            epNum && Number.isFinite(Number(epNum)) ? Number(epNum) : undefined,
         });
       }
     });
@@ -246,14 +188,15 @@ class NewtokiPlugin extends NekoriBasePlugin {
     // Chapters are listed newest-first on the page, reverse for correct order
     chapters.reverse();
 
-    const novel: Plugin.SourceNovel = {
+    const novel: Details = {
+      layout: ChapterLayout.Flat,
       path: novelPath,
-      name,
-      author: authorText,
+      title: name,
+      authors: [authorText].filter(Boolean),
       summary,
       genres,
       cover,
-      status: NovelStatus.Unknown,
+      status: WorkStatus.Unknown,
       chapters,
     };
 
@@ -263,15 +206,17 @@ class NewtokiPlugin extends NekoriBasePlugin {
   // Format: "yy. mm. dd."
   convertDate(date: string) {
     const [yy, mm, dd] = date.split('.').map(s => s.trim());
-    if (!dd || !mm || !yy) return null;
-    return `20${yy}-${mm}-${dd}`;
+    if (!dd || !mm || !yy) return undefined;
+    return timestamp(
+      `20${yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}T00:00:00+09:00`,
+    );
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const url = `${this.site}${chapterPath}`;
+  async chapter(chapterPath: string): Promise<ChapterResult> {
+    const url = `${this.ctx.baseUrl}${chapterPath}`;
     const userAgent = getUserAgent();
 
-    const pageHtml = await fetchText(url, {
+    const pageHtml = await this.fetchText(url, {
       headers: { ...this.defaultHeaders(), 'User-Agent': userAgent },
     });
 
@@ -296,7 +241,7 @@ class NewtokiPlugin extends NekoriBasePlugin {
 
     let nvCookie = '';
 
-    const nvRes = await fetchApi(`${this.site}/api/nv-issue`, {
+    const nvRes = await this.ctx.fetch(`${this.ctx.baseUrl}/api/nv-issue`, {
       method: 'POST',
       headers: {
         ...this.defaultHeaders(),
@@ -312,11 +257,11 @@ class NewtokiPlugin extends NekoriBasePlugin {
       if (nvFromHeader) {
         nvCookie = nvFromHeader[1];
       }
-      await setFromResponse(this.site, setCookieHeader);
+      await setFromResponse(this.ctx.baseUrl, setCookieHeader);
     }
 
     if (!nvCookie) {
-      const cookiesAfter = await get(this.site);
+      const cookiesAfter = await get(this.ctx.baseUrl);
       nvCookie = cookiesAfter.nv?.value || '';
     }
 
@@ -330,19 +275,22 @@ class NewtokiPlugin extends NekoriBasePlugin {
 
     const proofMessage = `${token}.${nonce}.${userAgent}`;
     const proof = this.hmacSha256(nvCookie, proofMessage);
-    const contentRes = await fetchApi(`${this.site}/api/novel-content`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': userAgent,
-        'x-novel-client': 'shadow-v2',
-        'Origin': this.site,
-        'Referer': url,
-        'Sec-Fetch-Site': 'same-origin',
-        'Sec-Fetch-Mode': 'cors',
+    const contentRes = await this.ctx.fetch(
+      `${this.ctx.baseUrl}/api/novel-content`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': userAgent,
+          'x-novel-client': 'shadow-v2',
+          'Origin': this.ctx.baseUrl,
+          'Referer': url,
+          'Sec-Fetch-Site': 'same-origin',
+          'Sec-Fetch-Mode': 'cors',
+        },
+        body: JSON.stringify({ novelId, episodeId, token, nonce, proof }),
       },
-      body: JSON.stringify({ novelId, episodeId, token, nonce, proof }),
-    });
+    );
 
     const contentJson = await contentRes.json();
 
@@ -374,35 +322,113 @@ class NewtokiPlugin extends NekoriBasePlugin {
     if (!chapterHtml) throw new Error('No content available.');
     return {
       html: chapterHtml,
-      state: 'ready',
-      type: 'novel',
+      state: ChapterState.Ready,
+      contentType: ContentType.Novel,
     };
   }
 
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const url = `${this.site}/novel?page=${pageNo}&q=${encodeURIComponent(
-      searchTerm,
-    )}`;
-
-    const body = await fetchText(url, { headers: this.defaultHeaders() });
-    if (!body) {
-      throw new Error(
-        'This website is using Cloudflare to protect against malicious bots. Use WebView to bypass it.',
-      );
-    }
-    const $ = loadCheerio(body);
-
-    const novels = this.parseNovelList($);
-
-    return novels;
-  }
-
-  resolveUrl(path: string, isNovel?: boolean): string {
-    return `${this.site}${path}`;
+  resolveUrl(path: string): string {
+    return `${this.ctx.baseUrl}${path}`;
   }
 }
 
-export default new NewtokiPlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+) {
+  const items = await new Newtoki(ctx).browse(page, filters, query.trim());
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'newtoki.novel',
+    name: 'Newtoki',
+    version: '1.2.0',
+    baseUrl: SITE,
+    assets: { icon: 'icon.png' },
+    imageRequestInit: {
+      headers: {
+        Referer: SITE + '/',
+      },
+    },
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters() {
+      const getLabel = (kr: string, en: string) => `${kr} (${en})`;
+      return [
+        {
+          key: 'sort',
+          label: getLabel('정렬', 'Sort'),
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: getLabel('최신순', 'Latest'), value: '' },
+            { label: getLabel('북마크순', 'Bookmarks'), value: 'bookmarks' },
+            { label: getLabel('조회순', 'Views'), value: 'views' },
+          ],
+        },
+        {
+          key: 'genre',
+          label: getLabel('장르', 'Genre'),
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: getLabel('전체', 'All'), value: '' },
+            { label: getLabel('판타지', 'Fantasy'), value: '판타지' },
+            { label: getLabel('무협', 'Martial Arts'), value: '무협' },
+            { label: getLabel('19금', 'Adult (19+)'), value: '19금' },
+            { label: getLabel('현대', 'Modern'), value: '현대' },
+            { label: getLabel('로맨스', 'Romance'), value: '로맨스' },
+            {
+              label: getLabel('로맨스 판타지', 'Romance Fantasy'),
+              value: '로맨스 판타지',
+            },
+            { label: 'BL', value: 'BL' },
+            { label: getLabel('라노벨', 'Light Novel'), value: '라노벨' },
+            { label: getLabel('기타', 'Other'), value: '기타' },
+          ],
+        },
+        {
+          key: 'platform',
+          label: getLabel('플랫폼', 'Platform'),
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: getLabel('전체', 'All'), value: '' },
+            {
+              label: getLabel('직접 업로드', 'Direct Upload'),
+              value: '직접 업로드',
+            },
+            { label: getLabel('노벨피아', 'Novelpia'), value: '노벨피아' },
+            { label: getLabel('북토끼', 'Booktoki'), value: '북토끼' },
+            { label: getLabel('문피아', 'Munpia'), value: '문피아' },
+            { label: getLabel('조아라', 'Joara'), value: '조아라' },
+            {
+              label: getLabel('카카오페이지', 'KakaoPage'),
+              value: '카카오페이지',
+            },
+            {
+              label: getLabel('네이버 시리즈', 'Naver Series'),
+              value: '네이버 시리즈',
+            },
+            { label: getLabel('리디북스', 'Ridibooks'), value: '리디북스' },
+            { label: getLabel('기타', 'Other'), value: '기타' },
+          ],
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Newtoki(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new Newtoki(ctx).chapter(path),
+    resolveUrl: ({ ctx, path }) => new Newtoki(ctx).resolveUrl(path),
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      listing(ctx, page, filters),
+    );
+  },
+);

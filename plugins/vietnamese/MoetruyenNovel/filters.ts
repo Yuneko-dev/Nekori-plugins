@@ -1,10 +1,10 @@
-import { Filters, FilterTypes } from '@libs/filterInputs';
-
-export default {
-  sort: {
-    type: FilterTypes.Picker,
+import { type FilterNode, InputType } from '@nekori/api/plugin';
+export default [
+  {
+    key: 'sort',
+    type: InputType.Picker,
     label: 'Sắp xếp theo',
-    value: 'views_desc',
+    defaultValue: 'views_desc',
     options: [
       { label: 'Mới cập nhật', value: 'updated_desc' },
       { label: 'Lượt xem cao nhất', value: 'views_desc' },
@@ -19,10 +19,11 @@ export default {
       { label: 'Bình luận ít nhất', value: 'comments_asc' },
     ],
   },
-  status: {
-    type: FilterTypes.Picker,
+  {
+    key: 'status',
+    type: InputType.Picker,
     label: 'Trạng thái',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả trạng thái', value: '' },
       { label: 'Còn tiếp', value: 'ongoing' },
@@ -30,10 +31,11 @@ export default {
       { label: 'Tạm dừng', value: 'hiatus' },
     ],
   },
-  genre: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'genre',
+    type: InputType.Checkbox,
     label: 'Thể loại',
-    value: [],
+    defaultValue: [],
     options: [
       { label: 'Action', value: '1' },
       { label: 'Adventure', value: '12' },
@@ -66,4 +68,4 @@ export default {
       { label: 'Yuri', value: '70' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

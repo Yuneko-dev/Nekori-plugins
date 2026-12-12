@@ -17,68 +17,85 @@ Although novels remain the primary focus, plugins can also provide images, video
 <img alt="Open bug reports" src="https://img.shields.io/github/issues/Yuneko-dev/Nekori-plugins/Bug?color=red&label=bugs">
 </p>
 
-### Install URL
-```sh
-https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v1.0.0/.dist/plugins.min.json
-```
+### Plugin versions
 
-### Additional APIs
+Existing V2 users keep the published `nekori/v1.0.0` repository. This local
+`refactor` branch builds **only authored V3 JavaScript** for the future
+`nekori/v3/.dist/index.min.json` catalogue. It does not publish or replace V2.
+Use `definePlugin` and the types from `@nekori/api/plugin`; see
+[the M3U source](plugins/multi/M3UPlayer/index.ts) and
+[Hako](plugins/vietnamese/LNHako/index.ts) and
+[the V3 template](plugins/vietnamese/broken_Template/index.ts). The template is
+excluded from the catalogue. To try it in Electron, rename it to `Template`
+and rebuild; restore `broken_Template` before publishing.
+Legacy authoring files are not V3 examples.
 
-Nekori plugins extend `NekoriBasePlugin` or `NekoriPagePlugin` and return structured chapter content.
-See [Plugin API documentation](src/nekori/Readme.md) and the templates in `plugins/vietnamese/broken_Template` and `broken_Template2`.
-`@libs/*` provides the LNReader contract; Nekori additions live under `@nekori/*`.
+Declare filter fields with `getFilters`. The Search button and the filter sheet
+both invoke `search`: plain keyword search receives an empty filter map; applying
+the sheet receives normalized values and may have an empty query. Keep
+`HomepageAction` for Popular, Latest and custom cards, not for filter submission.
 
 ### Development
 
-**Prerequisites:** Node.js >= 20. The reader build is copied into this repository; a Nekori checkout is not needed to install or build the dev client.
+Use Node.js 24 and Git. The two SHA pins live in `package.json` under
+`nekoriRevisions`. The API is a pnpm subpackage, so npm links its built
+sibling checkout. The reader is packed from the other pin and verified
+against the SHA-512 in `package-lock.json`. CI follows the same steps.
+
+From a fresh checkout with no existing sibling directories:
 
 ```bash
-npm install
+git clone https://github.com/Yuneko-dev/NekoriAPI.git ../NekoriAPI
+git clone https://github.com/Yuneko-dev/NekoriReader.git ../NekoriReader
+git -C ../NekoriAPI checkout --detach "$(node -p "require('./package.json').nekoriRevisions.api")"
+git -C ../NekoriReader checkout --detach "$(node -p "require('./package.json').nekoriRevisions.reader")"
+corepack enable
+(cd ../NekoriAPI && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
+(cd ../NekoriReader && npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts)
+npm ci
 npm run dev
 ```
 
-Build and type-check are independent. The normal preparation pipeline is:
+If the sibling repositories already exist, preserve your edits first, skip
+the clone commands, and check out the specified revisions. `npm run check:pins`
+checks the installed packages before a full build or dev startup. To upgrade,
+change the relevant pin, rebuild the pinned dependency, and update the lockfile.
+
+The Electron playground and the command-line checker load the compiled files in
+`.js/plugins/<language>/*.js` through `@nekori/api`. Neither imports the authoring
+TypeScript nor accepts a legacy plugin via an adapter. Treat this as a **trusted
+local development environment**, not a sandbox for arbitrary downloaded scripts.
+Cookie and explicit chapter origins follow SDK host permissions; ordinary network
+fetches are not restricted by that list. A source's resolved base stays fixed
+until it is reloaded. Selecting another plugin ends the current settings session.
+A changed JS artifact clears until-update settings.
 
 ```bash
-npm run build:reader           # compile the Electron adapter; reader dist is served directly
-npm run build:prepare          # reader, multisrc, plugin bundles, and plugin assets
-npm run build:full             # prepare plus manifest
-npm run build:assets           # copy/bundle plugin-local assets
-npm run build:webviews         # compatibility alias for build:assets
-npm run type-check             # check app, plugins, webviews, and Electron
-npm run type-check:plugins     # plugin sources + Electron declarations
-npm run type-check:webviews    # plugin webviews only
+npm run build:dev              # converted sources and their assets during migration
+npm run build:reader           # bundle @nekori/reader with the Electron transport
+npm run build:prepare          # strict plugin and asset build
+npm run build:full             # strict build plus V3 catalogue
+npm run type-check             # client, plugin sources, webviews, Electron main
+node scripts/check-filters.js  # SSR fixtures for V3 filter and setting controls
+npm run test:checks            # offline regressions including the Electron M3U checker
 ```
 
-The playground uses one implementation of fetch, cookie, storage, and utils in
-`src/lib/`; `src/libs/` keeps the `@libs/*` compatibility facades used by
-plugins. Nekori supplies these modules separately on the device.
+During migration, `dev`, `build:dev`, `check:plugins` and `test:checks` opt into
+`NEKORI_DEV_SUBSET=1`. A strict full build must fail while any active source
+(of the original 67) remains unconverted. Rebuild after changing plugin code or
+assets. Declare filenames via `assets.icon`, `assets.customCSS` and `assets.customJS`;
+keep icons with the source and CSS/JS under its `webview` folder. The build
+expands asset paths under `public/static/src/<plugin.id>/`. Reader files are
+generated under `public/static/reader-v3/`, not copied from the App checkout.
+The reader owns custom script execution. Document-start injection is a separate
+capability and unsupported requests fail explicitly in this Electron host.
 
-Filter types follow LNReader's value-map refactor (`f18f497a`) and match Nekori's
-`js-runtime/src/plugins/types/filterTypes.ts`; the `{ type, value }` payload is unchanged.
-Run `node scripts/check-filters.js ../nekori/js-runtime/src/plugins/types/filterTypes.ts`
-to check filter fallback behavior and contract parity with a sibling app checkout.
-
-Plugin assets are kept with their plugin. Put the icon at the plugin root using
-the basename from `metadata.icon`, put CSS in `webview/style.css`, and put the
-webview entry in `webview/index.ts` or `webview/index.js`. `build:assets` copies
-icons and CSS byte-for-byte and bundles the webview entry to the declared
-`customJS` path. The metadata paths remain relative to `public/static/`, so
-published short paths use `public/static/src/<plugin.id>/`; values containing
-`/` keep their legacy full path. There is no asset watch mode; rebuild after
-asset edits, and rebuild plugin bundles if metadata changes. Missing declared
-local assets fail the build. CSS dependencies are not copied automatically.
-`build:assets` reads compiled plugin metadata and must follow `build:plugins`;
-`build:prepare` performs both steps in order.
-
-After a full build, `npm run test:build` checks the emitted plugin assets.
-`npm run test:checks` runs the localhost site-probe regressions and the real
-plugin-check validation cases, including valid, empty, and malformed M3U
-responses.
+Publishing still requires `NEKORI_V3_RELEASE_ENABLED=true` on a canonical master push. Do not enable it
+for a partial migration.
 
 ### Automated plugin checks
 
-`npm run check:sites` probes each unique `plugin.site` from local compiled
+`npm run check:sites` probes each unique `plugin.baseUrl` from local compiled
 metadata with bounded GET requests and writes `broken-sites-report.json`.
 Checks use the Electron/Chromium request path with secure Cloudflare DoH and
 opportunistic ECH enabled by default when the server publishes the required
@@ -112,11 +129,11 @@ window until it is closed.
 For Windows, an args file avoids shell quoting issues:
 
 ```json
-["/novel/example"]
+[{"path":"/novel/example"}]
 ```
 
 ```powershell
-npm run check:plugins -- --plugin example --method parseNovel --args-file .\args.json --inspect
+npm run check:plugins -- --plugin example --method details --args-file .\args.json --inspect
 ```
 
 JSON config is keyed by plugin ID:
@@ -133,10 +150,10 @@ and solve Cloudflare in a real WebView, none of which a plain browser can do.
 
 For a final check on the real app, `npm run serve:dev` serves the built manifest
 over your LAN (see `.env.template`), then add
-`http://<your-lan-ip>:3000/.dist/plugins.min.json` under **Settings →
+`http://<your-lan-ip>:3000/.dist/index.min.json` under **Settings →
 Repositories** in Nekori.
 
-### Documentation
+### Historical documentation (V1/V2)
 
 - **[Plugin Development](./docs/docs.md)** — API reference (English)
 - **[Tài liệu phát triển plugin](./docs/docs_vi.md)** — API reference (Tiếng Việt)
@@ -197,7 +214,7 @@ Push your changes to the `master` branch. The [GitHub Action](./.github/workflow
 Add your repository URL to the app:
 
 ```
-https://raw.githubusercontent.com/<username>/<repo>/plugins/<tag>/.dist/plugins.min.json
+https://raw.githubusercontent.com/<username>/<repo>/plugins/<tag>/.dist/index.min.json
 ```
 
 **From Localhost:**
@@ -206,7 +223,7 @@ https://raw.githubusercontent.com/<username>/<repo>/plugins/<tag>/.dist/plugins.
 npm run serve:dev
 ```
 
-Add `http://10.0.2.2/.dist/plugins.min.json` (Android emulator) to the app. Requires `.env` configuration (see `.env.template`).
+Add `http://10.0.2.2/.dist/index.min.json` (Android emulator) to the app. Requires `.env` configuration (see `.env.template`).
 
 ## Disclaimer
 

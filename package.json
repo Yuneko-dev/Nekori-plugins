@@ -4,9 +4,14 @@
   "description": "Plugins repo for Nekori",
   "main": "index.js",
   "type": "module",
+  "nekoriRevisions": {
+    "api": "e4b423dd89de138a39e72046c29293b482d95c8a",
+    "reader": "5ace328fca79b005c72c2d93125c41db6c55df26"
+  },
   "scripts": {
     "clean:multisrc": "node scripts/clean-multisrc.js",
-    "dev": "npm run build:prepare && cd electron && vite",
+    "dev": "npm run build:dev && cd electron && vite",
+    "build:dev": "node scripts/v3-dev.js build:prepare",
     "build:multisrc": "node ./plugins/multisrc/generate-multisrc-plugins.js",
     "build:plugins": "node scripts/build-plugins.js",
     "build:webviews": "npm run build:assets",
@@ -30,10 +35,13 @@
     "check:sites": "npm run build:plugins && node scripts/check-plugin-sites.js",
     "prepare": "husky",
     "build:assets": "node scripts/build-webviews.js",
-    "build:prepare": "npm run build:reader && npm run clean:multisrc && npm run build:multisrc && npm run build:plugins && npm run build:assets",
+    "check:pins": "node scripts/check-nekori-pins.js",
+    "build:prepare": "npm run check:pins && npm run build:reader && npm run clean:multisrc && npm run build:multisrc && npm run build:plugins && npm run build:assets",
     "test:build": "node scripts/check-plugin-assets.js",
-    "check:plugins": "npm run build:prepare && node scripts/check-plugins.js",
-    "test:checks": "node scripts/check-filters.js && node scripts/check-plugin-error.js && node scripts/check-chapter-content.js && node scripts/check-site-probe.js && node scripts/check-plugin-runner.js",
+    "check:plugins": "node scripts/v3-dev.js check:plugins:v3",
+    "check:plugins:v3": "npm run build:prepare && node scripts/check-plugins.js",
+    "test:checks": "node scripts/v3-dev.js test:checks:v3",
+    "test:checks:v3": "node scripts/check-v3-host.js && node scripts/check-filters.js && node scripts/check-plugin-error.js && node scripts/check-chapter-content.js && node scripts/check-site-probe.js && node scripts/check-plugin-runner.js",
     "build:reader": "node scripts/build-reader-client.js"
   },
   "author": "aiko-chan-ai",
@@ -41,6 +49,7 @@
   "dependencies": {
     "@fontsource/geist-mono": "^5.2.7",
     "@fontsource/geist-sans": "^5.2.5",
+    "@nekori/api": "file:../NekoriAPI/packages/api",
     "@radix-ui/react-checkbox": "^1.3.3",
     "@radix-ui/react-dialog": "^1.1.5",
     "@radix-ui/react-label": "^2.1.7",
@@ -70,6 +79,7 @@
     "@fontsource/roboto": "^5.1.0",
     "@mui/icons-material": "^6.1.9",
     "@mui/material": "^6.1.9",
+    "@nekori/reader": "file:../NekoriReader/nekori-reader-0.1.0.tgz",
     "@reduxjs/toolkit": "^2.4.0",
     "@types/eslint__js": "^8.42.3",
     "@types/eslint-config-prettier": "^6.11.3",

@@ -1,12 +1,21 @@
-import { fetchApi } from '@libs/fetch';
-import { type Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
 import { bytesToUtf8 } from '@libs/utils';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { load as loadCheerio } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 import { decodeGbk } from './gbk';
 
@@ -54,117 +63,8 @@ function escapeAttr(text: string): string {
   return escapeHtml(text).replace(/"/g, '&quot;');
 }
 
-class FalooPlugin extends NekoriBasePlugin {
-  id = 'faloo.com';
-  name = 'Faloo';
-  icon = 'icon.png';
-  site = 'https://www.faloo.com';
-  version = '1.0.2';
-  contentType = ContentType.NOVEL;
-  contentWarning = ContentWarning.UNSPECIFIED;
-
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: `${PC_BASE}/`,
-    },
-  };
-
-  filters = {
-    keyword: {
-      type: FilterTypes.TextInput,
-      label: '关键词搜索 (Search Keyword)',
-      value: '',
-    },
-    searchType: {
-      type: FilterTypes.Picker,
-      label: '搜索方式 (Search By)',
-      value: '1',
-      options: [
-        { label: '书名 (Title)', value: '1' },
-        { label: '作者 (Author)', value: '2' },
-      ],
-    },
-    category: {
-      type: FilterTypes.Picker,
-      label: '分类 (Category)',
-      value: '0',
-      options: [
-        { label: '全部 / 原创书库 (All Categories)', value: '0' },
-        { label: '玄幻奇幻 (Fantasy)', value: '1' },
-        { label: '武侠仙侠 (Wuxia & Xianxia)', value: '6' },
-        { label: '同人小说 (Fan Fiction)', value: '44' },
-        { label: '都市言情 (Urban & Romance)', value: '4' },
-        { label: '军事历史 (Military & History)', value: '3' },
-        { label: '科幻网游 (Sci-Fi & Gaming)', value: '2' },
-        { label: '恐怖灵异 (Horror & Supernatural)', value: '5' },
-        { label: '青春校园 (Youth & Campus)', value: '7' },
-        { label: '轻小说 (Light Novel)', value: '97' },
-        { label: '女生小说 (Female-Oriented)', value: '54' },
-        { label: '短篇其他 (Short Stories & Other)', value: '9' },
-      ],
-    },
-    sort: {
-      type: FilterTypes.Picker,
-      label: '排序 (Sort By)',
-      value: '1',
-      options: [
-        { label: '周点击 (Weekly Clicks)', value: '1' },
-        { label: '最新更新 (Latest Updates)', value: '0' },
-        { label: '月点击 (Monthly Clicks)', value: '2' },
-        { label: '总点击 (Total Clicks)', value: '3' },
-        { label: '周鲜花 (Weekly Flowers)', value: '4' },
-        { label: '月鲜花 (Monthly Flowers)', value: '5' },
-        { label: '总鲜花 (Total Flowers)', value: '6' },
-        { label: '周收藏 (Weekly Favorites)', value: '7' },
-        { label: '月收藏 (Monthly Favorites)', value: '8' },
-        { label: '总收藏 (Total Favorites)', value: '9' },
-        { label: '周打赏 (Weekly Rewards)', value: '13' },
-        { label: '月打赏 (Monthly Rewards)', value: '17' },
-        { label: '总打赏 (Total Rewards)', value: '18' },
-        { label: '催更榜 (Update Requests)', value: '19' },
-        { label: '月字数 (Monthly Words)', value: '12' },
-        { label: '总字数 (Total Words)', value: '10' },
-        { label: '新书PK榜 (New Book PK)', value: '66' },
-        { label: '月票 (Monthly Tickets)', value: '15' },
-      ],
-    },
-    status: {
-      type: FilterTypes.Picker,
-      label: '状态/类型 (Status & Type)',
-      value: '0',
-      options: [
-        { label: '全部 (All)', value: '0' },
-        { label: '连载中 (Ongoing)', value: '1' },
-        { label: '已经完本 (Completed)', value: '2' },
-        { label: '新书入库 (New Arrivals)', value: '9' },
-        { label: 'VIP小说 (VIP)', value: '3' },
-        { label: '免费小说 (Free)', value: '6' },
-        { label: '出版专栏 (Published)', value: '5' },
-        { label: '飞卢强推 (Featured)', value: '8' },
-      ],
-    },
-    length: {
-      type: FilterTypes.Picker,
-      label: '字数 (Word Count)',
-      value: '0',
-      options: [
-        { label: '全部 (Any Length)', value: '0' },
-        { label: '30万以下 (Under 300K)', value: '11' },
-        { label: '30万-50万 (300K–500K)', value: '12' },
-        { label: '50万-100万 (500K–1M)', value: '3' },
-        { label: '100万-200万 (1M–2M)', value: '14' },
-        { label: '50万以上 (Over 500K)', value: '9' },
-        { label: '100万以上 (Over 1M)', value: '4' },
-        { label: '200万以上 (Over 2M)', value: '17' },
-      ],
-    },
-    letter: {
-      type: FilterTypes.Picker,
-      label: '首字母 (Initial Letter)',
-      value: '0',
-      options: LETTER_OPTIONS,
-    },
-  } satisfies Filters;
+class Faloo {
+  constructor(private readonly ctx: Context) {}
 
   private normalizePcUrl(raw: string): string {
     const trimmed = raw.trim();
@@ -201,7 +101,7 @@ class FalooPlugin extends NekoriBasePlugin {
     url: string,
     referer = `${PC_BASE}/`,
   ): Promise<string> {
-    const response = await fetchApi(url, {
+    const response = await this.ctx.fetch(url, {
       headers: {
         Referer: referer,
       },
@@ -223,9 +123,9 @@ class FalooPlugin extends NekoriBasePlugin {
       : decodeGbk(bytes);
   }
 
-  private parseNovelList(html: string): Plugin.NovelItem[] {
+  private parseNovelList(html: string): Work[] {
     const $ = loadCheerio(html);
-    const novels: Plugin.NovelItem[] = [];
+    const novels: Work[] = [];
     const seen = new Set<string>();
 
     $('.TwoBox02_02').each((_index, element) => {
@@ -241,7 +141,7 @@ class FalooPlugin extends NekoriBasePlugin {
       const rawCover = imgEl.attr('data-original') || imgEl.attr('src');
 
       novels.push({
-        name,
+        title: name,
         path: `/${novelId}.html`,
         cover: this.normalizeCover(rawCover),
       });
@@ -254,48 +154,34 @@ class FalooPlugin extends NekoriBasePlugin {
     term: string,
     pageNo: number,
     searchType = '1',
-  ): Promise<Plugin.NovelItem[]> {
+  ): Promise<Work[]> {
     const encoded = encodeFalooSearch(term);
     const url = `${PC_BASE}/l/0/${pageNo}.html?t=${encodeURIComponent(searchType)}&k=${encoded}`;
     const html = await this.fetchHtml(url);
     return this.parseNovelList(html);
   }
 
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
     if (!Number.isInteger(pageNo) || pageNo < 1) return [];
 
-    const filters = options?.filters;
-    const keyword = filters?.keyword?.value?.trim() || '';
-    const searchType = filters?.searchType?.value || '1';
+    const keyword = term || String(filters.keyword || '').trim();
+    const searchType = (filters.searchType as string) || '1';
     if (keyword) {
       return this.fetchSearch(keyword, pageNo, searchType);
     }
 
-    const category = filters?.category?.value || '0';
-    const letter = filters?.letter?.value || '0';
-    const length = filters?.length?.value || '0';
-    const status = filters?.status?.value || '0';
+    const category = (filters.category as string) || '0';
+    const letter = (filters.letter as string) || '0';
+    const length = (filters.length as string) || '0';
+    const status = (filters.status as string) || '0';
     const sort =
-      options?.showLatestNovels &&
-      (!filters?.sort?.value || filters.sort.value === '1')
+      latest && (!(filters.sort as string) || (filters.sort as string) === '1')
         ? '0'
-        : filters?.sort?.value || '1';
+        : (filters.sort as string) || '1';
 
     const url = `${PC_BASE}/y_${category}_0_${letter}_${length}_${status}_${sort}_${pageNo}.html`;
     const html = await this.fetchHtml(url);
     return this.parseNovelList(html);
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const term = searchTerm.trim();
-    if (!term || !Number.isInteger(pageNo) || pageNo < 1) return [];
-    return this.fetchSearch(term, pageNo, '1');
   }
 
   private stripChapterPrefix(rawTitle: string, novelName: string): string {
@@ -312,22 +198,24 @@ class FalooPlugin extends NekoriBasePlugin {
     return cleaned;
   }
 
-  private parseReleaseTime(rawTitle: string | undefined): string | null {
-    if (!rawTitle) return null;
+  private parseReleaseTime(rawTitle: string | undefined): string | undefined {
+    if (!rawTitle) return undefined;
     const match = rawTitle.match(/更新[:：]\s*(\d{2,4})年(\d{1,2})月/);
-    if (!match) return null;
+    if (!match) return undefined;
     const year = match[1].length === 2 ? `20${match[1]}` : match[1];
     const month = match[2].padStart(2, '0');
-    return `${year}-${month}`;
+    return Number(month) >= 1 && Number(month) <= 12
+      ? `${year}-${month}-01T00:00:00.000+08:00`
+      : undefined;
   }
 
   private parseDirectoryChapters(
     dirHtml: string,
     novelName: string,
-  ): { chapters: Plugin.ChapterItem[]; isCompleted: boolean } {
+  ): { chapters: Chapter[]; isCompleted: boolean } {
     const $ = loadCheerio(dirHtml);
     const isCompleted = /更新时间[:：]\s*已完结/.test(dirHtml);
-    const chapters: Plugin.ChapterItem[] = [];
+    const chapters: Chapter[] = [];
     const seen = new Set<string>();
     let inVipSection = false;
 
@@ -360,9 +248,9 @@ class FalooPlugin extends NekoriBasePlugin {
           if (!baseName) return;
 
           chapters.push({
-            name: inVipSection ? `🔒 ${baseName}` : baseName,
+            title: inVipSection ? `🔒 ${baseName}` : baseName,
             path: `/${key}.html`,
-            releaseTime: this.parseReleaseTime(rawTitle),
+            releasedAt: this.parseReleaseTime(rawTitle),
           });
         });
       },
@@ -374,8 +262,8 @@ class FalooPlugin extends NekoriBasePlugin {
   private parseFallbackTableChapters(
     $: ReturnType<typeof loadCheerio>,
     novelName: string,
-  ): Plugin.ChapterItem[] {
-    const chapters: Plugin.ChapterItem[] = [];
+  ): Chapter[] {
+    const chapters: Chapter[] = [];
     const seen = new Set<string>();
 
     $('.DivTable').each((tableIndex, tableEl) => {
@@ -398,9 +286,9 @@ class FalooPlugin extends NekoriBasePlugin {
         if (!baseName) return;
 
         chapters.push({
-          name: isVip ? `🔒 ${baseName}` : baseName,
+          title: isVip ? `🔒 ${baseName}` : baseName,
           path: `/${key}.html`,
-          releaseTime: this.parseReleaseTime(rawTitle),
+          releasedAt: this.parseReleaseTime(rawTitle),
         });
       });
     });
@@ -408,7 +296,7 @@ class FalooPlugin extends NekoriBasePlugin {
     return chapters;
   }
 
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
+  async details(novelPath: string): Promise<Details> {
     const novelId = this.parseNovelId(novelPath);
     if (!novelId) {
       throw new Error(`Invalid Faloo novel path: ${novelPath}`);
@@ -446,7 +334,6 @@ class FalooPlugin extends NekoriBasePlugin {
       const tag = $(element).text().trim();
       if (tag) genresSet.add(tag);
     });
-    const genres = genresSet.size ? [...genresSet].join(', ') : undefined;
 
     const rawRating = parseFloat($('.T-L-O-You .fs35').first().text().trim());
     const rating =
@@ -461,7 +348,7 @@ class FalooPlugin extends NekoriBasePlugin {
       ? this.normalizePcUrl(dirHref)
       : `${PC_BASE}/html_${Math.floor(Number(novelId) / 1000)}_${novelId}/`;
 
-    let chapters: Plugin.ChapterItem[] = [];
+    let chapters: Chapter[] = [];
     let isCompleted = false;
 
     try {
@@ -478,19 +365,20 @@ class FalooPlugin extends NekoriBasePlugin {
     }
 
     return {
-      name,
+      layout: ChapterLayout.Flat,
+      title: name,
       path: `/${novelId}.html`,
       cover,
-      author,
+      authors: author ? [author] : [],
       summary,
-      genres,
-      rating,
-      status: isCompleted ? NovelStatus.Completed : NovelStatus.Ongoing,
+      genres: [...genresSet],
+      ratingOutOfFive: rating,
+      status: isCompleted ? WorkStatus.Completed : WorkStatus.Ongoing,
       chapters,
     };
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     const ids = this.parseChapterIds(chapterPath);
     if (!ids) {
       throw new Error(`Invalid Faloo chapter path: ${chapterPath}`);
@@ -565,13 +453,13 @@ class FalooPlugin extends NekoriBasePlugin {
     const contentHtml = parts.join('');
     if (hasCheckpointUi) {
       return {
-        state: 'checkpoint',
-        type: hasImages ? 'mixed' : 'novel',
+        state: ChapterState.Checkpoint,
+        contentType: hasImages ? ContentType.Mixed : ContentType.Novel,
         html:
           contentHtml +
           '<p>此章节为VIP付费章节，请在飞卢小说网登录并订阅后阅读。</p>' +
           '<p>This VIP chapter requires logging into Faloo and subscribing to read.</p>',
-        checkpointMessage: 'VIP chapter requires Faloo login and subscription',
+        message: 'VIP chapter requires Faloo login and subscription',
         noCache: true,
         noPrefetch: true,
       };
@@ -579,8 +467,12 @@ class FalooPlugin extends NekoriBasePlugin {
 
     if (contentHtml) {
       return {
-        state: 'ready',
-        type: hasImages ? (hasText ? 'mixed' : 'image') : 'novel',
+        state: ChapterState.Ready,
+        contentType: hasImages
+          ? hasText
+            ? ContentType.Mixed
+            : ContentType.Image
+          : ContentType.Novel,
         html: contentHtml,
       };
     }
@@ -601,4 +493,156 @@ class FalooPlugin extends NekoriBasePlugin {
   }
 }
 
-export default new FalooPlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  const items = await new Faloo(ctx).browse(
+    page,
+    filters,
+    query.trim(),
+    latest,
+  );
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'faloo.com',
+    name: 'Faloo',
+    version: '1.1.0',
+    baseUrl: 'https://www.faloo.com',
+    assets: { icon: 'icon.png' },
+    imageRequestInit: {
+      headers: {
+        Referer: `${PC_BASE}/`,
+      },
+    },
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'keyword',
+          label: '关键词搜索 (Search Keyword)',
+          type: InputType.Text,
+          defaultValue: '',
+        },
+        {
+          key: 'searchType',
+          label: '搜索方式 (Search By)',
+          type: InputType.Picker,
+          defaultValue: '1',
+          options: [
+            { label: '书名 (Title)', value: '1' },
+            { label: '作者 (Author)', value: '2' },
+          ],
+        },
+        {
+          key: 'category',
+          label: '分类 (Category)',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '全部 / 原创书库 (All Categories)', value: '0' },
+            { label: '玄幻奇幻 (Fantasy)', value: '1' },
+            { label: '武侠仙侠 (Wuxia & Xianxia)', value: '6' },
+            { label: '同人小说 (Fan Fiction)', value: '44' },
+            { label: '都市言情 (Urban & Romance)', value: '4' },
+            { label: '军事历史 (Military & History)', value: '3' },
+            { label: '科幻网游 (Sci-Fi & Gaming)', value: '2' },
+            { label: '恐怖灵异 (Horror & Supernatural)', value: '5' },
+            { label: '青春校园 (Youth & Campus)', value: '7' },
+            { label: '轻小说 (Light Novel)', value: '97' },
+            { label: '女生小说 (Female-Oriented)', value: '54' },
+            { label: '短篇其他 (Short Stories & Other)', value: '9' },
+          ],
+        },
+        {
+          key: 'sort',
+          label: '排序 (Sort By)',
+          type: InputType.Picker,
+          defaultValue: '1',
+          options: [
+            { label: '周点击 (Weekly Clicks)', value: '1' },
+            { label: '最新更新 (Latest Updates)', value: '0' },
+            { label: '月点击 (Monthly Clicks)', value: '2' },
+            { label: '总点击 (Total Clicks)', value: '3' },
+            { label: '周鲜花 (Weekly Flowers)', value: '4' },
+            { label: '月鲜花 (Monthly Flowers)', value: '5' },
+            { label: '总鲜花 (Total Flowers)', value: '6' },
+            { label: '周收藏 (Weekly Favorites)', value: '7' },
+            { label: '月收藏 (Monthly Favorites)', value: '8' },
+            { label: '总收藏 (Total Favorites)', value: '9' },
+            { label: '周打赏 (Weekly Rewards)', value: '13' },
+            { label: '月打赏 (Monthly Rewards)', value: '17' },
+            { label: '总打赏 (Total Rewards)', value: '18' },
+            { label: '催更榜 (Update Requests)', value: '19' },
+            { label: '月字数 (Monthly Words)', value: '12' },
+            { label: '总字数 (Total Words)', value: '10' },
+            { label: '新书PK榜 (New Book PK)', value: '66' },
+            { label: '月票 (Monthly Tickets)', value: '15' },
+          ],
+        },
+        {
+          key: 'status',
+          label: '状态/类型 (Status & Type)',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '全部 (All)', value: '0' },
+            { label: '连载中 (Ongoing)', value: '1' },
+            { label: '已经完本 (Completed)', value: '2' },
+            { label: '新书入库 (New Arrivals)', value: '9' },
+            { label: 'VIP小说 (VIP)', value: '3' },
+            { label: '免费小说 (Free)', value: '6' },
+            { label: '出版专栏 (Published)', value: '5' },
+            { label: '飞卢强推 (Featured)', value: '8' },
+          ],
+        },
+        {
+          key: 'length',
+          label: '字数 (Word Count)',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '全部 (Any Length)', value: '0' },
+            { label: '30万以下 (Under 300K)', value: '11' },
+            { label: '30万-50万 (300K–500K)', value: '12' },
+            { label: '50万-100万 (500K–1M)', value: '3' },
+            { label: '100万-200万 (1M–2M)', value: '14' },
+            { label: '50万以上 (Over 500K)', value: '9' },
+            { label: '100万以上 (Over 1M)', value: '4' },
+            { label: '200万以上 (Over 2M)', value: '17' },
+          ],
+        },
+        {
+          key: 'letter',
+          label: '首字母 (Initial Letter)',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: LETTER_OPTIONS,
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Faloo(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new Faloo(ctx).chapter(path),
+    resolveUrl: ({ ctx, path, kind }) =>
+      new Faloo(ctx).resolveUrl(path, kind === 'work'),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

@@ -1,7 +1,7 @@
-import { storage } from '@libs/storage';
+import type { LoadedSource } from '@nekori/api';
+import { type InputValue, validateSchema } from '@nekori/api/plugin';
 
-import { resolvePluginAssets } from '@/lib/plugin-asset-paths';
-import type { Plugin } from '@/types/plugin';
+import plugins, { readBundle } from '@/provider/plugin-registry';
 
 import {
   type CheckStatus,
@@ -9,13 +9,10 @@ import {
   diagnosticErrorReason,
   diagnosticPreview,
   diagnosticStack,
-  errorReason,
   type MethodCheck,
   validateChapter,
-  validateNovel,
-  validateNovelList,
-  validatePage,
 } from './plugin-check-validation';
+import { createDevHost, type DevSource } from './v3-host';
 
 type CheckOptions = {
   id: string;
@@ -24,20 +21,13 @@ type CheckOptions = {
   novel?: string;
   chapter?: string;
   settings?: Record<string, unknown>;
-  defaults?: Record<string, unknown>;
   method?: DebugMethod;
   args?: unknown[];
   debug?: boolean;
   inspect?: boolean;
 };
 
-type DebugMethod =
-  | 'popularNovels'
-  | 'searchNovels'
-  | 'parseNovel'
-  | 'parsePage'
-  | 'parseChapter'
-  | 'resolveUrl';
+type DebugMethod = Exclude<keyof LoadedSource, 'metadata'>;
 
 export type PluginCheckResult = {
   id: string;
@@ -47,48 +37,63 @@ export type PluginCheckResult = {
   mode?: 'smoke' | 'single_method';
 };
 
-const modules = import.meta.glob<Plugin.PluginSource>(
-  ['/plugins/*/*/index.ts', '!/plugins/*/broken_*/**', '!/plugins/multisrc/**'],
-  { import: 'default' },
-);
-
 export async function checkPlugin(
   entry: string,
   options: CheckOptions,
 ): Promise<PluginCheckResult> {
-  const methods: MethodCheck[] = [];
-  const timeout = Math.max(1, options.timeout || 1);
-  let plugin: Plugin.PluginSource | undefined;
-  let name = options.id;
-
-  seedStorage(options.defaults);
-  seedStorage(options.settings);
-
+  const host = createDevHost();
+  const { id } = options;
+  const item = plugins.find(p => p.id === id && p.entry === entry);
   try {
-    const loader = modules[entry];
-    if (!loader) throw new Error(`plugin entry not found: ${entry}`);
-    plugin = resolvePluginAssets(await loader());
-    name = plugin.name || name;
+    if (!item) throw new Error('Compiled entry not found: ' + entry);
+    const code = await readBundle(item);
+    let plugin = await host.open(item, code);
+    const settings = Object.entries(options.settings ?? {});
+    if (settings.length) {
+      const schema = validateSchema(
+        (await plugin.settings()).definitions,
+        'setting',
+      );
+      const sessions = new Set(
+        schema
+          .filter(field => field.persistence === 'session')
+          .map(field => field.key),
+      );
+      const save = ([storageKey, value]: [string, unknown]) =>
+        plugin.settingSet({ storageKey, value: value as InputValue });
+      const durable = settings.filter(([key]) => !sessions.has(key));
+      for (const pair of durable) await save(pair);
+      // Reopen after durable setup so resolveBaseUrl observes the configured settings once.
+      if (durable.length) plugin = await host.open(item, code);
+      for (const pair of settings) if (sessions.has(pair[0])) await save(pair);
+    }
+    if (options.method)
+      return await runDebug(
+        plugin,
+        { ...options, timeout: options.inspect ? 0 : options.timeout },
+        plugin.name,
+      );
+    return await smoke(plugin, options);
   } catch (error) {
     const status = classifyError(error);
-    methods.push(record('load', status, 0, errorReason(error)));
-    return { id: options.id, name, methods, status };
+    return {
+      id,
+      name: item?.name ?? id,
+      status,
+      methods: [record('load', status, 0, diagnosticErrorReason(error))],
+    };
+  } finally {
+    await host.close();
   }
+}
 
-  if (options.method) {
-    return runDebug(
-      plugin,
-      { ...options, timeout: options.inspect ? 0 : options.timeout },
-      name,
-    );
-  }
-
-  let popular: Plugin.NovelItem[] = [];
-  let searched: Plugin.NovelItem[] = [];
-  let parsed:
-    | (Plugin.SourceNovel & { totalPages?: number; content?: string })
-    | undefined;
-  let pageChapters: Plugin.ChapterItem[] | undefined;
+async function smoke(
+  plugin: DevSource,
+  options: CheckOptions,
+): Promise<PluginCheckResult> {
+  const methods: MethodCheck[] = [];
+  const timeout = Math.max(1, options.timeout);
+  const name = plugin.name;
   let timedOut = false;
 
   const run = async <T>(
@@ -157,130 +162,81 @@ export async function checkPlugin(
     }
   };
 
-  const filters = Object.fromEntries(
-    Object.entries(plugin.filters || {}).map(([key, filter]) => [
-      key,
-      { type: filter.type, value: filter.value },
-    ]),
-  );
-  await run(
-    'popularNovels',
-    async () => {
-      const value = validateNovelList(
-        await plugin!.popularNovels(1, { showLatestNovels: false, filters }),
-      );
-      popular = value;
-      return value;
-    },
-    value => value.length === 0,
-    [1, { showLatestNovels: false, filters }],
-  );
-
-  const query = options.query || popular[0]?.name;
-  if (query) {
+  const homepage = await run('homepage', () => plugin.homepage());
+  const card = homepage?.[0];
+  const action =
+    card?.type === 'custom'
+      ? ({ type: card.type, value: card.value } as const)
+      : card;
+  const page = 1;
+  const popular = action
+    ? await run(
+        'homepageAction',
+        () => plugin.homepageAction({ action, page }),
+        result => !result.items.length,
+        [{ action, page }],
+      )
+    : undefined;
+  if (!action)
+    methods.push(record('homepageAction', 'skipped', 0, 'no homepage entry'));
+  const query = options.query || popular?.items[0]?.title;
+  const searched = query
+    ? await run(
+        'search',
+        () => plugin.search({ query, page }),
+        result => !result.items.length,
+        [{ query, page }],
+      )
+    : undefined;
+  if (!query) methods.push(record('search', 'skipped', 0, 'no search query'));
+  const work =
+    options.novel || popular?.items[0]?.path || searched?.items[0]?.path;
+  const details = work
+    ? await run('details', () => plugin.details({ path: work }), undefined, [
+        { path: work },
+      ])
+    : undefined;
+  if (!work)
+    methods.push(record('details', 'skipped', 0, 'no work path available'));
+  const number = (details?.totalPages ?? 1) > 1 ? 2 : 1;
+  const chapters =
+    details?.layout === 'paged' && work
+      ? await run(
+          'getChapterPage',
+          () => plugin.getChapterPage({ path: work, page: number }),
+          result => !result.chapters.length,
+          [{ path: work, page: number }],
+        )
+      : undefined;
+  const path =
+    options.chapter ||
+    details?.chapters[0]?.path ||
+    chapters?.chapters[0]?.path;
+  if (path && work) {
     await run(
-      'searchNovels',
+      'chapter',
       async () => {
-        const value = validateNovelList(await plugin!.searchNovels(query, 1));
-        searched = value;
-        return value;
+        const result = await plugin.chapter({ path, work });
+        validateChapter(result);
+        return result;
       },
-      value => value.length === 0,
-      [query, 1],
-    );
-  } else {
-    methods.push(
-      record(
-        'searchNovels',
-        'skipped',
-        0,
-        'no query or popular novel available',
-      ),
-    );
-  }
-
-  const novelPath = options.novel || popular[0]?.path || searched[0]?.path;
-  if (novelPath) {
-    parsed = (await run(
-      'parseNovel',
-      async () => validateNovel(await plugin!.parseNovel(novelPath)),
       undefined,
-      [novelPath],
-    )) as typeof parsed;
-  } else {
-    methods.push(record('parseNovel', 'skipped', 0, 'no novel path available'));
-  }
-
-  if (
-    parsed &&
-    'parsePage' in plugin &&
-    typeof plugin.parsePage === 'function'
-  ) {
-    const pageNumber = (parsed.totalPages || 0) > 1 ? '2' : '1';
-    const page = await run(
-      'parsePage',
-      async () =>
-        validatePage(await plugin!.parsePage!(novelPath!, pageNumber)),
-      value => value.chapters.length === 0,
-      [novelPath, pageNumber],
+      [{ path, work }],
     );
-    pageChapters = page?.chapters;
-  } else {
+  } else
     methods.push(
-      record(
-        'parsePage',
-        'skipped',
-        0,
-        parsed ? 'parsePage unavailable' : 'parseNovel unavailable',
-      ),
+      record('chapter', 'skipped', 0, 'missing chapter or work path'),
     );
-  }
-
-  const chapterPath =
-    options.chapter || parsed?.chapters?.[0]?.path || pageChapters?.[0]?.path;
-  if (chapterPath) {
-    await run(
-      'parseChapter',
-      async () =>
-        validateChapter(
-          await plugin!.parseChapter(chapterPath),
-          plugin!.isNekoriPlugin === true,
-        ),
-      undefined,
-      [chapterPath],
-    );
-  } else {
-    methods.push(
-      record('parseChapter', 'skipped', 0, 'no chapter path available'),
-    );
-  }
-
-  if (plugin.resolveUrl && (novelPath || chapterPath)) {
-    if (novelPath)
+  for (const kind of ['work', 'chapter'] as const) {
+    const target = kind === 'work' ? work : path;
+    if (target)
       await run(
-        'resolveUrl:novel',
-        async () => validateResolved(plugin!.resolveUrl!(novelPath!, true)),
+        'resolveUrl:' + kind,
+        () => plugin.resolveUrl({ path: target, kind }),
         undefined,
-        [novelPath, true],
+        [{ path: target, kind }],
       );
-    if (chapterPath)
-      await run(
-        'resolveUrl:chapter',
-        async () => validateResolved(plugin!.resolveUrl!(chapterPath, false)),
-        undefined,
-        [chapterPath, false],
-      );
-  } else {
-    methods.push(
-      record(
-        'resolveUrl',
-        'skipped',
-        0,
-        'resolveUrl unavailable or no path available',
-      ),
-    );
   }
-
   return {
     id: options.id,
     name,
@@ -291,7 +247,7 @@ export async function checkPlugin(
 }
 
 async function runDebug(
-  plugin: Plugin.PluginSource,
+  plugin: DevSource,
   options: CheckOptions,
   name: string,
 ): Promise<PluginCheckResult> {
@@ -324,69 +280,18 @@ async function runDebug(
   }
   const startedAt = Date.now();
   try {
-    let value: unknown;
-    switch (method) {
-      case 'popularNovels':
-        value = await withTimeout(
-          plugin.popularNovels(
-            ...(args as Parameters<Plugin.PluginSource['popularNovels']>),
-          ),
-          options.timeout,
-        );
-        break;
-      case 'searchNovels':
-        value = await withTimeout(
-          plugin.searchNovels(
-            ...(args as Parameters<Plugin.PluginSource['searchNovels']>),
-          ),
-          options.timeout,
-        );
-        break;
-      case 'parseNovel':
-        value = await withTimeout(
-          (plugin.parseNovel as (path: string) => Promise<unknown>)(
-            ...(args as [string]),
-          ),
-          options.timeout,
-        );
-        break;
-      case 'parsePage':
-        if (!('parsePage' in plugin) || typeof plugin.parsePage !== 'function')
-          throw new Error('parsePage unavailable');
-        value = await withTimeout(
-          (
-            plugin.parsePage as (path: string, page: string) => Promise<unknown>
-          )(...(args as [string, string])),
-          options.timeout,
-        );
-        break;
-      case 'parseChapter':
-        value = await withTimeout<unknown>(
-          plugin.parseChapter(...(args as [string])),
-          options.timeout,
-        );
-        break;
-      case 'resolveUrl':
-        if (!plugin.resolveUrl) throw new Error('resolveUrl unavailable');
-        value = plugin.resolveUrl(
-          ...(args as Parameters<
-            NonNullable<Plugin.PluginSource['resolveUrl']>
-          >),
-        );
-        break;
-      default:
-        throw new Error(`unsupported debug method: ${method}`);
-    }
-    if (method === 'popularNovels' || method === 'searchNovels')
-      validateNovelList(value);
-    else if (method === 'parseNovel') validateNovel(value);
-    else if (method === 'parsePage') validatePage(value);
-    else if (method === 'parseChapter')
-      validateChapter(value, plugin.isNekoriPlugin === true);
-    else if (method === 'resolveUrl') validateResolved(value);
+    if (
+      args.length > 1 ||
+      (args.length &&
+        (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])))
+    )
+      throw new Error('V3 arguments must be [] or one input object');
+    const invoke = plugin[method] as (arg?: unknown) => Promise<unknown>;
+    const value = await withTimeout(invoke(args[0]), options.timeout);
+    if (method === 'chapter') validateChapter(value);
     const count = countOf(value);
     const status =
-      ['popularNovels', 'searchNovels', 'parsePage'].includes(method) &&
+      ['homepageAction', 'search', 'getChapterPage'].includes(method) &&
       count === 0
         ? 'empty'
         : 'passed';
@@ -429,26 +334,6 @@ async function runDebug(
       mode: 'single_method',
     };
   }
-}
-
-function seedStorage(values?: Record<string, unknown>) {
-  if (!values) return;
-  for (const [key, value] of Object.entries(values)) storage.set(key, value);
-}
-
-function validateResolved(value: unknown): string {
-  if (typeof value !== 'string')
-    throw new Error('resolveUrl did not return a URL string');
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error('resolveUrl did not return an absolute HTTP(S) URL');
-  }
-  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
-    throw new Error('resolveUrl did not return an absolute HTTP(S) URL');
-  }
-  return url.toString();
 }
 
 function withTimeout<T>(promise: Promise<T>, timeout: number): Promise<T> {
@@ -502,13 +387,14 @@ function record(
 }
 
 function countOf(value: unknown): number | undefined {
-  return Array.isArray(value)
-    ? value.length
-    : value &&
-        typeof value === 'object' &&
-        Array.isArray((value as any).chapters)
-      ? (value as any).chapters.length
-      : undefined;
+  if (Array.isArray(value)) return value.length;
+  if (value && typeof value === 'object') {
+    if ('items' in value && Array.isArray(value.items))
+      return value.items.length;
+    if ('chapters' in value && Array.isArray(value.chapters))
+      return value.chapters.length;
+  }
+  return undefined;
 }
 
 function summarize(methods: MethodCheck[]): CheckStatus {
@@ -517,10 +403,11 @@ function summarize(methods: MethodCheck[]): CheckStatus {
   if (methods.some(method => method.status === 'failed')) return 'failed';
   if (methods.some(method => method.status === 'empty')) return 'empty';
   const required = new Set([
-    'popularNovels',
-    'searchNovels',
-    'parseNovel',
-    'parseChapter',
+    'homepage',
+    'homepageAction',
+    'search',
+    'details',
+    'chapter',
   ]);
   if (
     methods.some(

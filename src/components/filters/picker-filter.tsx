@@ -1,5 +1,4 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { InputType, ValueField } from '@nekori/api/plugin';
 import React from 'react';
 
 import { Label } from '@/components/ui/label';
@@ -12,39 +11,27 @@ import {
 } from '@/components/ui/select';
 
 type PickerFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.Picker>;
-  };
+  filter: Extract<ValueField, { type: InputType.Picker | InputType.Radio }>;
   value: string;
   set: (value: string) => void;
 };
 
-const EMPTY_VALUE_PLACEHOLDER = '__lnreader_empty__';
-
 export function PickerFilter({ filter, value, set }: PickerFilterProps) {
-  // Map empty string to placeholder for Radix UI Select
-  const displayValue = value === '' ? EMPTY_VALUE_PLACEHOLDER : value;
-
-  // Handle change and map placeholder back to empty string
-  const handleChange = (newValue: string) => {
-    set(newValue === EMPTY_VALUE_PLACEHOLDER ? '' : newValue);
-  };
+  // Radix reserves the empty string; prefix every option so values never collide.
+  const displayValue = ':' + value;
+  const handleChange = (next: string) => set(next.slice(1));
 
   return (
     <div className="space-y-2">
-      <Label className="text-sm font-medium">{filter.filter.label}</Label>
+      <Label className="text-sm font-medium">{filter.label}</Label>
       <Select value={displayValue} onValueChange={handleChange}>
-        <SelectTrigger>
+        <SelectTrigger aria-label={filter.label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {filter.filter.options.map(option => {
-            // Map empty string values to placeholder
-            const optionValue =
-              option.value === '' ? EMPTY_VALUE_PLACEHOLDER : option.value;
+          {filter.options.map(option => {
             return (
-              <SelectItem key={option.value || 'empty'} value={optionValue}>
+              <SelectItem key={option.value} value={':' + option.value}>
                 {option.label || option.value || 'All'}
               </SelectItem>
             );

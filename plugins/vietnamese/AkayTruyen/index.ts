@@ -1,179 +1,147 @@
-import { fetchApi } from '@libs/fetch';
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
-import { NovelStatus } from '@libs/novelStatus';
-import { CheerioAPI, load } from 'cheerio';
+import {
+  type Chapter,
+  ChapterLayout,
+  ChapterState,
+  type Context,
+  definePlugin,
+  HomepageType,
+  NekoriEvents,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
+import { type CheerioAPI, load } from 'cheerio';
 
-import { Plugin } from '@/types/plugin';
-
-class AkayTruyenPlugin implements Plugin.PagePlugin {
-  id = 'akaytruyen.com';
-  name = 'AkayTruyen';
-  version = '1.0.6';
-  icon = 'favicon.png';
-  site = 'https://akaytruyen.com';
-
-  async popularNovels(
-    pageNo: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    if (pageNo > 1) return [];
-    const res = await fetchApi(this.site);
-    const html = await res.text();
-    const $ = load(html);
-    const novels: Plugin.NovelItem[] = [];
-
-    $('.story-item').each((_, el) => {
-      const name = $(el).find('h3').text() || '';
-      const path = $(el).find('a').attr('href') || '';
-      const cover = $(el).find('img').attr('src') || '';
-
-      if (name && path) {
-        novels.push({ name, path, cover });
-      }
-    });
-
-    return novels;
-  }
-
-  async parseNovel(
-    novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
-    const url = new URL(novelPath, this.site);
-    url.searchParams.set('old_first', '1');
-    const res = await fetchApi(url.toString());
-    const html = await res.text();
-    const $ = load(html);
-
-    const author = $('.story-detail__bottom--info p')
-      .first()
-      .find('a')
-      .text()
-      .trim();
-
-    const genres: string[] = [];
-    $('.story-detail__bottom--info .d-flex.align-items-center.mb-1.flex-wrap')
-      .first()
-      .find('a')
-      .each((_, el) => {
-        const genre = $(el).text().replace(/,/g, '').trim();
-        if (genre) {
-          genres.push(genre);
-        }
-      });
-
-    const statusText = $('.story-detail__bottom--info p')
-      .last()
-      .find('span')
-      .text()
-      .trim();
-    let status: string = NovelStatus.Ongoing;
-    if (statusText.toLowerCase() === 'full') {
-      status = NovelStatus.Completed;
-    }
-
-    const name = $('h3.story-name').text() || '';
-    const cover = $('meta[property="og:image"]').attr('content') || '';
-    const summary = $('.story-detail__top--desc.px-3').text() || '';
-
-    // '.pagination-btn.story-ajax-paginate:not(.pagination-arrow)'
-    let totalPages = 1;
-    $('.pagination-btn.story-ajax-paginate:not(.pagination-arrow)').each(
-      (_, el) => {
-        const page = Number($(el).text().trim());
-        if (!isNaN(page) && page > totalPages) {
-          totalPages = page;
-        }
-      },
-    );
-
-    const chapters = this.parseChapters($);
-
-    return {
-      name,
-      cover,
-      author,
-      genres: genres.join(','),
-      status,
-      summary: summary.trim(),
-      path: novelPath,
-      totalPages,
-      chapters,
-    };
-  }
-
-  async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
-    const url = new URL(novelPath, this.site);
-    url.searchParams.set('page', page);
-    url.searchParams.set('old_first', '1');
-    const res = await fetchApi(url.toString());
-    const html = await res.text();
-    const $ = load(html);
-    const chapters = this.parseChapters($);
-    return { chapters };
-  }
-
-  parseChapters($: CheerioAPI): Plugin.ChapterItem[] {
-    const chapters: Plugin.ChapterItem[] = [];
-    $('.chapter-card-mobile').each((_, el) => {
-      const chapterPath = $(el).find('a').attr('href') || '';
-      const chapterTitle = $(el).find('.chapter-title').text().trim() || '';
-      const chapterNumber = Number($(el).attr('data-chapter') || '');
-      if (chapterPath && chapterTitle) {
-        if (isNaN(chapterNumber)) {
-          chapters.push({ name: chapterTitle, path: chapterPath });
-        } else {
-          chapters.push({
-            name: chapterTitle,
-            path: chapterPath,
-            chapterNumber,
-          });
-        }
-      }
-    });
-    return chapters;
-  }
-
-  async parseChapter(chapterPath: string): Promise<string> {
-    const res = await fetchApi(chapterPath);
-    const html = await res.text();
-    const $ = load(html);
-
-    const chapterText = $('#chapter-content').html() || '';
-    return chapterText;
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    if (pageNo > 1) return [];
-    const url = new URL('/tim-kiem', this.site);
-    url.searchParams.set('key_word', searchTerm);
-    const res = await fetchApi(url.toString());
-    const html = await res.text();
-    const $ = load(html);
-    const novels: Plugin.NovelItem[] = [];
-    $('.story-item-list').each((_, el) => {
-      const name = $(el).find('.story-name').text() || '';
-      const path = $(el).find('.story-name').attr('href') || '';
-      const cover = $(el).find('.story-item-list__image img').attr('src') || '';
-      if (name && path) {
-        novels.push({ name, path, cover });
-      }
-    });
-
-    return novels;
-  }
-
-  resolveUrl(path: string, isNovel?: boolean): string {
-    if (isUrlAbsolute(path)) {
-      return path;
-    } else {
-      return this.site + path;
-    }
-  }
-
-  filters = {};
+async function document(ctx: Context, url: URL) {
+  const response = await ctx.fetch(url.href);
+  if (!response.ok) throw new Error('AkayTruyen HTTP ' + response.status);
+  return load(await response.text());
 }
 
-export default new AkayTruyenPlugin();
+async function list(ctx: Context, page: number, query?: string) {
+  const items: Work[] = [];
+  if (page > 1) return { items, hasNextPage: false };
+  const search = query !== undefined;
+  const url = new URL(search ? '/tim-kiem' : '/', ctx.baseUrl);
+  if (search) url.searchParams.set('key_word', query);
+  const $ = await document(ctx, url);
+  $(search ? '.story-item-list' : '.story-item').each((_, el) => {
+    const entry = $(el);
+    const title = entry
+      .find(search ? '.story-name' : 'h3')
+      .text()
+      .trim();
+    const path = entry.find(search ? '.story-name' : 'a').attr('href');
+    const cover = entry
+      .find(search ? '.story-item-list__image img' : 'img')
+      .attr('src');
+    if (title && path) items.push({ title, path, cover });
+  });
+  return { items, hasNextPage: false };
+}
+
+function workPage(ctx: Context, path: string, page?: number) {
+  const url = new URL(path, ctx.baseUrl);
+  url.searchParams.set('old_first', '1');
+  if (page) url.searchParams.set('page', String(page));
+  return document(ctx, url);
+}
+
+function getChapters($: CheerioAPI) {
+  const chapters: Chapter[] = [];
+  $('.chapter-card-mobile').each((_, el) => {
+    const path = $(el).find('a').attr('href');
+    const title = $(el).find('.chapter-title').text().trim();
+    const number = Number($(el).attr('data-chapter'));
+    if (path && title)
+      chapters.push({
+        path,
+        title,
+        number: Number.isFinite(number) ? number : undefined,
+      });
+  });
+  return chapters;
+}
+
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'akaytruyen.com',
+    name: 'AkayTruyen',
+    version: '1.1.0',
+    assets: { icon: 'favicon.png' },
+    baseUrl: 'https://akaytruyen.com',
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    search: ({ ctx, page, query }) => list(ctx, page, query),
+    async details({ ctx, path }) {
+      const $ = await workPage(ctx, path);
+      const author = $('.story-detail__bottom--info p')
+        .first()
+        .find('a')
+        .text()
+        .trim();
+
+      const genres: string[] = [];
+      $('.story-detail__bottom--info .d-flex.align-items-center.mb-1.flex-wrap')
+        .first()
+        .find('a')
+        .each((_, el) => {
+          const genre = $(el).text().replace(/,/g, '').trim();
+          if (genre) {
+            genres.push(genre);
+          }
+        });
+
+      const statusText = $('.story-detail__bottom--info p')
+        .last()
+        .find('span')
+        .text()
+        .trim();
+      const status =
+        statusText.toLowerCase() === 'full'
+          ? WorkStatus.Completed
+          : WorkStatus.Ongoing;
+
+      const name = $('h3.story-name').text() || '';
+      const cover = $('meta[property="og:image"]').attr('content') || '';
+      const summary = $('.story-detail__top--desc.px-3').text() || '';
+
+      let totalPages = 1;
+      $('.pagination-btn.story-ajax-paginate:not(.pagination-arrow)').each(
+        (_, el) => {
+          const page = Number($(el).text().trim());
+          if (Number.isSafeInteger(page) && page > totalPages) {
+            totalPages = page;
+          }
+        },
+      );
+
+      return {
+        path,
+        title: name.trim(),
+        cover: cover || undefined,
+        authors: author ? [author] : [],
+        genres,
+        status,
+        summary: summary.trim(),
+        layout: ChapterLayout.Paged,
+        totalPages,
+        chapters: getChapters($),
+      };
+    },
+    async getChapterPage({ ctx, path, page }) {
+      return { chapters: getChapters(await workPage(ctx, path, page)) };
+    },
+    async chapter({ ctx, path }) {
+      const $ = await document(ctx, new URL(path, ctx.baseUrl));
+      const html = $('#chapter-content').html()?.trim();
+      if (!html) throw new Error('AkayTruyen: empty chapter');
+      return { state: ChapterState.Ready, html };
+    },
+    resolveUrl: ({ ctx, path }) => new URL(path, ctx.baseUrl).href,
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page }) =>
+      list(ctx, page),
+    );
+  },
+);

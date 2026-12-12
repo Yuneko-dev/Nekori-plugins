@@ -22,6 +22,7 @@ jobs:
       pull-requests: write
     if: |
       github.repository == 'Yuneko-dev/Nekori-plugins' &&
+      vars.NEKORI_V3_RELEASE_ENABLED == 'true' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push'
     steps:

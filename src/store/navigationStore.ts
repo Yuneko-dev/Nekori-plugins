@@ -3,13 +3,19 @@ import { StoreCreator } from '.';
 export type NavigationStore = {
   parseNovelPath?: string;
   parseChapterPath?: string;
+  parseChapterWork?: string;
   /** "Novel name - Chapter name", carried over for the preview window title. */
   parseChapterTitle?: string;
   shouldAutoSubmitNovel: boolean;
   shouldAutoSubmitChapter: boolean;
   setParseNovelPath(path: string, autoSubmit?: boolean): void;
   clearParseNovelPath(): void;
-  setParseChapterPath(path: string, autoSubmit?: boolean, title?: string): void;
+  setParseChapterPath(
+    path: string,
+    work: string,
+    autoSubmit?: boolean,
+    title?: string,
+  ): void;
   clearParseChapterPath(): void;
 };
 
@@ -20,6 +26,7 @@ export type NavigationStore = {
 export const NavigationStore: StoreCreator<NavigationStore> = set => ({
   parseNovelPath: undefined,
   parseChapterPath: undefined,
+  parseChapterWork: undefined,
   parseChapterTitle: undefined,
   shouldAutoSubmitNovel: false,
   shouldAutoSubmitChapter: false,
@@ -40,10 +47,16 @@ export const NavigationStore: StoreCreator<NavigationStore> = set => ({
     }));
   },
 
-  setParseChapterPath(path: string, autoSubmit = true, title?: string) {
+  setParseChapterPath(
+    path: string,
+    work: string,
+    autoSubmit = true,
+    title?: string,
+  ) {
     set(state => ({
       ...state,
       parseChapterPath: path,
+      parseChapterWork: work,
       parseChapterTitle: title,
       shouldAutoSubmitChapter: autoSubmit,
     }));
@@ -53,6 +66,7 @@ export const NavigationStore: StoreCreator<NavigationStore> = set => ({
     set(state => ({
       ...state,
       parseChapterPath: undefined,
+      parseChapterWork: undefined,
       parseChapterTitle: undefined,
       shouldAutoSubmitChapter: false,
     }));

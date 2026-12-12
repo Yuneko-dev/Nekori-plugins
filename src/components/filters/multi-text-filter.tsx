@@ -1,5 +1,4 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { InputType, ValueField, Values } from '@nekori/api/plugin';
 import { Plus, X } from 'lucide-react';
 import React, { useState } from 'react';
 
@@ -9,18 +8,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFilterSuggestions } from '@/hooks/useFilterSuggestions';
 import { addMultiTextValues } from '@/lib/filter-utils';
-import type { Plugin } from '@/types/plugin';
+import type { DevSource } from '@/lib/v3-host';
 
 import { FilterSuggestionsList } from './filter-suggestions-list';
 
 type MultiTextFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.MultiText>;
-  };
-  value: string[];
+  filter: Extract<ValueField, { type: InputType.MultiText }>;
+  value: readonly string[];
   set: (value: string[]) => void;
-  plugin?: Plugin.PluginSource;
+  plugin: DevSource;
+  kind: 'filter' | 'setting';
+  values: Values;
 };
 
 export function MultiTextFilter({
@@ -28,17 +26,19 @@ export function MultiTextFilter({
   value,
   set,
   plugin,
+  kind,
+  values,
 }: MultiTextFilterProps) {
   const [draft, setDraft] = useState('');
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
-  const autocompleteEnabled =
-    filter.filter.autocomplete === true &&
-    typeof plugin?.getFilterSuggestions === 'function';
+  const autocompleteEnabled = filter.autocomplete === true;
 
   const { suggestions, loading } = useFilterSuggestions({
     plugin,
+    kind,
+    values,
     filterKey: filter.key,
     query: draft,
     enabled: autocompleteEnabled && focused && !dismissed,
@@ -70,7 +70,7 @@ export function MultiTextFilter({
   return (
     <div className="space-y-2 relative">
       <Label htmlFor={filter.key} className="text-sm font-medium">
-        {filter.filter.label}
+        {filter.label}
       </Label>
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -120,7 +120,7 @@ export function MultiTextFilter({
               commitValue(pasted);
             }
           }}
-          placeholder={`Add ${filter.filter.label.toLowerCase()}...`}
+          placeholder={`Add ${filter.label.toLowerCase()}...`}
           autoComplete="off"
         />
         <Button
@@ -129,7 +129,7 @@ export function MultiTextFilter({
           size="icon"
           disabled={!draft.trim()}
           onClick={() => commitValue(draft)}
-          aria-label={`Add ${filter.filter.label}`}
+          aria-label={`Add ${filter.label}`}
         >
           <Plus className="w-4 h-4" />
         </Button>

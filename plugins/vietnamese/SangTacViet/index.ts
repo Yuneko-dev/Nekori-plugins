@@ -1,13 +1,22 @@
-import { fetchApi, fetchText } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { get, set, setFromResponse } from '@nekori/cookie';
-import { NekoriBasePlugin } from '@nekori/plugin';
 import { decodeHtmlEntities, encodeHtmlEntities } from '@nekori/utils';
 /* eslint-disable no-useless-escape */
 import { load as parseHTML } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 import { ABT_HOSTS, HOST_PATTERNS, looksLikeExternalUrl } from './ExternalURL';
 import filters from './filters';
@@ -15,9 +24,6 @@ import { applyNameEngine } from './nameEngine';
 import { STVChapterError } from './STVError';
 
 const SITE = 'https://sangtacviet.app';
-
-const GH_UPDATE =
-  'https://raw.githubusercontent.com/sangtacviet/sangtacviet.github.io/main/update.json';
 
 const DOMAIN_URLS = [
   'https://sangtacviet.app',
@@ -299,102 +305,53 @@ function wrapWithParagraphs(rawText: string): string {
   return htmlResult;
 }
 
-class SangTacVietPlugin extends NekoriBasePlugin {
-  id = 'sangtacviet';
-  name = 'Sáng Tác Việt';
-  icon = 'icon.png';
-  customJS = 'custom.js';
-  filters = filters;
+function fixCoverUrl(url: any): string | undefined {
+  if (!url) return undefined;
+  if (typeof url === 'string' && url.startsWith('http://'))
+    return url.replace(/^http:/, 'https:');
+  return url as string;
+}
+function parseNovelsFromHTML(html: string): Work[] {
+  const novels: Work[] = [];
+  const $ = parseHTML(html);
+  $('a.booksearch').each((_, el) => {
+    const href = $(el).attr('href') || '';
+    const name = $(el).find('.searchbooktitle').text().trim();
+    const cover = fixCoverUrl($(el).find('img').attr('src'));
+    if (href && name) {
+      novels.push({ title: name, cover, path: href });
+    }
+  });
+  return novels;
+}
+async function list(ctx: Context, page: number, query: string, values: Values) {
+  const url = new URL('/io/searchtp/searchBooks', ctx.baseUrl);
+  url.searchParams.set('find', query);
+  if (query) url.searchParams.set('findinname', query);
+  url.searchParams.set('minc', String(values.minc || '0'));
+  url.searchParams.set('sort', String(values.sort ?? (query ? '' : 'view')));
+  url.searchParams.set(
+    'tag',
+    Array.isArray(values.tag) ? values.tag.join(',') : '',
+  );
+  for (const key of ['category', 'type', 'step', 'host'])
+    if (values[key]) url.searchParams.set(key, String(values[key]));
+  url.searchParams.set('p', String(page));
+  const items = parseNovelsFromHTML(await (await ctx.fetch(url.href)).text());
+  return { items, hasNextPage: items.length > 0 };
+}
 
-  get site() {
-    return DOMAINS[this.selectedDomain] || SITE;
-  }
-  version = '1.1.3';
-  minApiVersion = 2;
-  webStorageUtilized = true;
-
-  pluginSettings: Plugin.PluginSettings = {
-    selectedDomain: {
-      type: 'Select',
-      label: 'Tên miền',
-      value: 'sangtacviet.app',
-      options: Object.keys(DOMAINS).map(h => ({ label: h, value: h })),
-    },
-    translateEnabled: {
-      type: 'Switch',
-      label: 'Dịch truyện (Mở/Tắt)',
-      value: true,
-    },
-    translateEngine: {
-      type: 'Select',
-      label: 'Công cụ dịch (Tiếng Việt)',
-      value: 'convert',
-      options: [
-        { label: 'Convert', value: 'convert' },
-        { label: 'Bing', value: 'bing' },
-        { label: 'Google', value: 'google' },
-      ],
-    },
-    removeSystemMessage: {
-      type: 'Switch',
-      label: 'Tự động xóa một số tin nhắn hệ thống của STV',
-      value: false,
-    },
-    autoRetry: {
-      type: 'Switch',
-      label:
-        'Tự động thử lại khi tải chương thất bại (Tối đa 10 lần, cách nhau 1 giây)',
-      value: false,
-    },
-    forceFetch: {
-      type: 'Switch',
-      label: 'Bắt buộc yêu cầu máy chủ tải lại chương (rescan)',
-      value: false,
-    },
-    autoName: {
-      type: 'Switch',
-      label: 'Tự động nhận diện & thay tên riêng (theo bảng họ + tần suất)',
-      value: false,
-    },
-  };
-
-  get selectedDomain(): string {
-    return (storage.get('selectedDomain') as string) || 'sangtacviet.app';
-  }
-
-  get translateEnabled(): boolean {
-    return Boolean(storage.get('translateEnabled'));
-  }
-
-  get translateEngine(): string {
-    return (storage.get('translateEngine') as string) || 'convert';
-  }
-
-  get autoRetry() {
-    return storage.get('autoRetry') as boolean;
-  }
-
-  get removeSystemMessage() {
-    return storage.get('removeSystemMessage') as boolean;
-  }
-
-  get autoName() {
-    return storage.get('autoName') as boolean;
-  }
-
-  get forceFetch() {
-    return storage.get('forceFetch') as boolean;
-  }
-
+class ChapterReader {
+  constructor(private readonly ctx: Context) {}
   async applyTranslationCookies(origin: string): Promise<void> {
     let transmode: string;
     let foreignlang: string;
 
-    if (!this.translateEnabled) {
+    if (!this.ctx.settings.translateEnabled) {
       transmode = 'chinese';
       foreignlang = 'vi';
     } else {
-      switch (this.translateEngine) {
+      switch (this.ctx.settings.translateEngine) {
         case 'bing':
           transmode = 'tfms';
           foreignlang = 'vi';
@@ -425,222 +382,6 @@ class SangTacVietPlugin extends NekoriBasePlugin {
     }
     return parts.length ? { Cookie: parts.join('; ') } : {};
   }
-
-  parseNovelsFromHTML(html: string): Plugin.NovelItem[] {
-    const novels: Plugin.NovelItem[] = [];
-    const $ = parseHTML(html);
-    $('a.booksearch').each((_, el) => {
-      const href = $(el).attr('href') || '';
-      const name = $(el).find('.searchbooktitle').text().trim();
-      const cover = this.fixCoverUrl($(el).find('img').attr('src'));
-      if (href && name) {
-        novels.push({ name, cover, path: href });
-      }
-    });
-    return novels;
-  }
-
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const { filters } = options;
-    let sort = options.showLatestNovels ? 'update' : 'view';
-    let minc = '0';
-    let category = '';
-    let type = '';
-    let step = '';
-    let host = '';
-    let tag = '';
-
-    if (filters) {
-      if (filters.sort?.value) sort = filters.sort.value;
-      minc = filters.minc?.value || '0';
-      category = filters.category?.value || '';
-      type = filters.type?.value || '';
-      step = filters.step?.value || '';
-      host = filters.host?.value || '';
-      tag = filters.tag?.value?.join(',') || '';
-    }
-
-    const url = new URL(`${this.site}/io/searchtp/searchBooks`);
-    url.searchParams.set('find', '');
-    url.searchParams.set('minc', minc);
-    url.searchParams.set('sort', sort);
-    url.searchParams.set('tag', tag);
-    if (category) url.searchParams.set('category', category);
-    if (type) url.searchParams.set('type', type);
-    if (step) url.searchParams.set('step', step);
-    if (host) url.searchParams.set('host', host);
-    url.searchParams.set('p', String(pageNo));
-
-    const html = await fetchText(url.toString());
-    return this.parseNovelsFromHTML(html);
-  }
-
-  fixCoverUrl(url: any): string | undefined {
-    if (!url) return undefined;
-    if (typeof url === 'string' && url.startsWith('http://'))
-      return url.replace(/^http:/, 'https:');
-    return url as string;
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    // Extract host and bookid from path: /truyen/{host}/{sty}/{bookid}/
-    const pathParts = novelPath.replace(/^\/|\/$/g, '').split('/');
-    const bookHost = pathParts[1] || '';
-    const bookId = pathParts[3] || '';
-
-    const headers = {
-      'x-stv-transport': 'app',
-      'x-requested-with': 'com.sangtacviet.mobilereader',
-      Referer: `${this.site}/truyen/${bookHost}/${pathParts[2]}/${bookId}/`,
-    };
-
-    const novel: Plugin.SourceNovel = {
-      path: novelPath,
-      name: 'Không có tiêu đề',
-    };
-
-    // Step 1: Fetch novel info via JSON API
-    if (bookHost && bookId) {
-      const infoUrl = new URL(`${this.site}/mobile/bookinfo.php`);
-      infoUrl.searchParams.set('host', bookHost);
-      infoUrl.searchParams.set('hid', bookId);
-      const infoRes = await fetchApi(infoUrl.toString(), { headers });
-      const infoJson = await infoRes.json();
-
-      if (infoJson.code === 100 && infoJson.book) {
-        console.log('infoJson.book', infoJson.book);
-        const book = infoJson.book;
-        novel.name = (book.tname || book.name || 'Không có tiêu đề').trim();
-        novel.author = (book.hauthor || book.author || '').trim();
-        novel.summary = decodeHtmlEntities(book.info || '')
-          .replace(/<br\s*\/?>/gi, '\n') // <br>, <br/>, <br />
-          .replace(/\t/g, ' ')
-          .replace(/\r\n|\r/g, '\n')
-          .replace(/\n{3,}/g, '\n\n')
-          .trim();
-        novel.genres = (book.category || '').trim();
-        novel.cover = this.fixCoverUrl(
-          book.thumb && book.thumb.startsWith('http')
-            ? book.thumb
-            : `${this.site}${book.thumb}`,
-        );
-
-        const st = String(book.status || '')
-          .trim()
-          .toLowerCase();
-        if (st === '0' || st === 'hoàn thành')
-          novel.status = NovelStatus.Completed;
-        else if (st === '1' || st === 'còn tiếp')
-          novel.status = NovelStatus.Ongoing;
-        else if (st === '2' || st === 'tạm ngưng')
-          novel.status = NovelStatus.OnHiatus;
-        else novel.status = NovelStatus.Unknown;
-      } else {
-        // Fallback to HTML scraping if JSON API fails
-        const res = await fetchApi(this.site + novelPath, { headers });
-        const html = await res.text();
-        const $ = parseHTML(html);
-        novel.name =
-          $('meta[property="og:novel:book_name"]').attr('content') ||
-          $('#book_name2').text().trim() ||
-          'Không có tiêu đề';
-        novel.cover = this.fixCoverUrl(
-          $('meta[property="og:image"]').attr('content'),
-        );
-        novel.author =
-          $('meta[property="og:novel:author"]').attr('content') ||
-          $('h2').first().text().trim();
-        novel.summary = (
-          $('meta[property="og:description"]').attr('content') ||
-          $('.textzoom').text().trim()
-        ).replace(/\\n/g, '\n');
-        novel.genres = (
-          $('meta[property="og:novel:category"]').attr('content') || ''
-        ).trim();
-        const statusText = (
-          $('meta[property="og:novel:status"]').attr('content') || ''
-        ).trim();
-        if (statusText === 'Hoàn thành') novel.status = NovelStatus.Completed;
-        else if (statusText === 'Còn tiếp') novel.status = NovelStatus.Ongoing;
-        else if (statusText === 'Tạm ngưng')
-          novel.status = NovelStatus.OnHiatus;
-        else novel.status = NovelStatus.Unknown;
-      }
-    }
-
-    // Step 2: Fetch chapter list
-    if (bookHost && bookId) {
-      const chapUrl = new URL(`${this.site}/index.php`);
-      chapUrl.searchParams.set('ngmar', 'chapterlist');
-      chapUrl.searchParams.set('h', bookHost);
-      chapUrl.searchParams.set('bookid', bookId);
-      chapUrl.searchParams.set('sajax', 'getchapterlist');
-      chapUrl.searchParams.set('force', 'true');
-      const chapRes = await fetchApi(chapUrl.toString(), { headers });
-      const chapJson = (await chapRes.json()) as {
-        code: number;
-        enckey?: string; // Unknown purpose
-        data: string;
-        oridata?: string;
-        unlocked?: null | Record<string, any>;
-        unvip?: number;
-        val?: number;
-      };
-      if (chapJson.code === 1 && chapJson.data) {
-        const chapters: Plugin.ChapterItem[] = [];
-        const seen: Record<string, boolean> = {};
-        const rows = chapJson.data.split('-//-');
-        let chapterNum = 0;
-        rows.forEach(row => {
-          const trimmed = row.trim();
-          if (!trimmed) return;
-          const cols = trimmed.split('-/-');
-          if (cols.length < 3) return;
-          const chapId = cols[1].trim();
-          const chapName = cols[2].trim();
-          if (!chapId || !chapName) return;
-          const dedup = chapId + '|' + chapName;
-          if (seen[dedup]) return;
-          seen[dedup] = true;
-          chapterNum++;
-          const check_vip = cols[3];
-          const isVip =
-            check_vip &&
-            check_vip !== 'unvip' &&
-            check_vip !== 'unvip\n' &&
-            !(chapJson.unlocked && chapJson.unlocked[chapId as string]);
-          chapters.push({
-            name: isVip ? `[VIP] ${chapName}` : chapName,
-            path: `/truyen/${bookHost}/${cols[0]}/${bookId}/${chapId}/`,
-            chapterNumber: chapterNum,
-          });
-        });
-        // idk
-        if (bookHost === 'uukanshu') {
-          chapters.reverse();
-        }
-        novel.chapters = chapters;
-      } else if (chapJson.code === 2) {
-        throw new Error('Truyện đã bị xóa hoặc không có nội dung');
-      } else {
-        throw new Error(`Lỗi không xác định: ${JSON.stringify(chapJson)}`);
-      }
-    }
-
-    novel.genres = `${bookHost},${novel.genres
-      ?.split(',')
-      .map(g => g.trim())
-      .filter(g => g)
-      .join(',')}`;
-
-    novel.summary = decodeHtmlEntities(novel.summary || '');
-
-    return novel;
-  }
-
   extractCookiesFromHtml(html: string): Record<string, string> {
     const cookies: Record<string, string> = {};
     // Inline JS the page ships looks like: document.cookie = "_ac=...; path=/";
@@ -677,25 +418,25 @@ class SangTacVietPlugin extends NekoriBasePlugin {
     }
   }
 
-  // @ts-expect-error - public method with auto-retry wrapper
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async read(chapterPath: string): Promise<ChapterResult> {
     // Code 5 is a transient anti-bot/session rejection (e.g. the reader
     // WebView and net.request racing over the shared `_ac` token on the
     // Cloudflare-protected HTTPS domain). It almost always clears on retry
     // with a fresh probe, so always allow a few attempts even when the
     // user-facing autoRetry toggle is off. `shouldStopRetry` still gates
     // genuinely fatal codes (captcha, login, deleted book).
-    const autoRetryEnabled = this.autoRetry;
+    const autoRetryEnabled = this.ctx.settings.autoRetry;
     const maxRetries = autoRetryEnabled ? 10 : 4;
-    let attempt = 0;
-    while (attempt < maxRetries) {
+    for (let attempt = 1; ; attempt++) {
       try {
         return await this._parseChapter(chapterPath);
       } catch (err) {
-        if (err instanceof STVChapterError && err.shouldStopRetry) {
+        if (
+          this.ctx.signal.aborted ||
+          (err instanceof STVChapterError && err.shouldStopRetry)
+        ) {
           throw err;
         }
-        attempt++;
         if (attempt >= maxRetries) {
           throw err;
         }
@@ -713,17 +454,15 @@ class SangTacVietPlugin extends NekoriBasePlugin {
     }
   }
 
-  private async _parseChapter(
-    chapterPath: string,
-  ): Promise<Plugin.ChapterContent> {
+  private async _parseChapter(chapterPath: string): Promise<ChapterResult> {
     // Path: /truyen/{host}/{sty}/{bookid}/{chapterId}/
     const pathParts = chapterPath.replace(/^\/|\/$/g, '').split('/');
     const bookHost = pathParts[1] || '';
     const bookId = pathParts[3] || '';
     const chapterId = pathParts[4] || '';
-    const referer = `${this.site}${chapterPath}`;
+    const referer = `${this.ctx.baseUrl}${chapterPath}`;
 
-    const origin = new URL(this.site).origin;
+    const origin = new URL(this.ctx.baseUrl).origin;
 
     // Step 0: clear the chapter API's anti-bot/session cookies but preserve
     // translation preference AND Cloudflare clearance (cf_clearance/__cf_bm).
@@ -762,7 +501,7 @@ class SangTacVietPlugin extends NekoriBasePlugin {
 
     // Step 1: prime the session — sends translation cookies with the GET.
     try {
-      const pageRes = await fetchApi(referer, {
+      const pageRes = await this.ctx.fetch(referer, {
         headers: { ...(await this._cookieHeader(origin)) },
       });
       const html = await pageRes.text();
@@ -783,7 +522,7 @@ class SangTacVietPlugin extends NekoriBasePlugin {
     // Re-apply translation cookies in case Step 1's Set-Cookie overwrote them.
     await this.applyTranslationCookies(origin);
 
-    const apiUrl = new URL(`${this.site}/index.php`);
+    const apiUrl = new URL(`${this.ctx.baseUrl}/index.php`);
     apiUrl.searchParams.set('bookid', bookId);
     apiUrl.searchParams.set('h', bookHost);
     apiUrl.searchParams.set('c', chapterId);
@@ -803,7 +542,7 @@ class SangTacVietPlugin extends NekoriBasePlugin {
       const acValue =
         (jar._ac && (typeof jar._ac === 'string' ? jar._ac : jar._ac.value)) ||
         '';
-      const probeRes = await fetchApi(apiUrl.toString(), {
+      const probeRes = await this.ctx.fetch(apiUrl.toString(), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -856,14 +595,14 @@ class SangTacVietPlugin extends NekoriBasePlugin {
       realCookieHeader.Cookie = parts.join('; ');
       delete realCookieHeader.cookie;
     }
-    const chapRes = await fetchApi(apiUrl.toString(), {
+    const chapRes = await this.ctx.fetch(apiUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Referer: referer,
         ...realCookieHeader,
       },
-      body: this.forceFetch ? 'rescan=true&k=' : '',
+      body: this.ctx.settings.forceFetch ? 'rescan=true&k=' : '',
     });
     const data = this.parseLooseJson(await chapRes.text());
     if (!data) {
@@ -876,12 +615,14 @@ class SangTacVietPlugin extends NekoriBasePlugin {
       const rawData = this.removeSystemMessageFromChapterContent(
         preprocess(chapterPath, String(data.data), host),
       );
-      const applyName = this.autoName && this.translateEnabled;
+      const applyName =
+        this.ctx.settings.autoName === true &&
+        this.ctx.settings.translateEnabled === true;
       const content = normalizeChapterHtml(host, rawData, applyName);
       const title = data.chaptername?.trim();
       return {
-        state: 'ready',
-        type: 'novel',
+        state: ChapterState.Ready,
+        contentType: ContentType.Novel,
         html:
           (title ? `<h2>${title}</h2>` : '') +
           wrapWithParagraphs(content).replace(/http:\/\//g, 'https://'),
@@ -891,8 +632,9 @@ class SangTacVietPlugin extends NekoriBasePlugin {
       switch (String(data.code)) {
         case '21': {
           return {
-            state: 'checkpoint',
-            type: 'novel',
+            state: ChapterState.Checkpoint,
+            message: 'Vui lòng xác nhận captcha trong trình đọc.',
+            contentType: ContentType.Novel,
             noCache: true,
             noPrefetch: true,
             html: "<div id='captcha-placeholder'><p id='removed'>Bạn đã gặp captcha! Đây là placeholder, nếu captcha không xuất hiện, bạn cần tải lại trang để hiện captcha!</p></div>",
@@ -906,7 +648,7 @@ class SangTacVietPlugin extends NekoriBasePlugin {
   }
 
   private removeSystemMessageFromChapterContent(ori: string): string {
-    if (!this.removeSystemMessage) return ori;
+    if (!this.ctx.settings.removeSystemMessage) return ori;
     return ori
       .replace('@Bạn đang đọc bản lưu trong hệ thống', '')
       .replace(
@@ -918,74 +660,291 @@ class SangTacVietPlugin extends NekoriBasePlugin {
         '',
       );
   }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const trimmed = searchTerm.trim();
-    if (pageNo === 1 && looksLikeExternalUrl(trimmed)) {
-      const detected = detectHostFromUrl(trimmed);
-      if (detected) {
-        let bookid = detected.bookid;
-        if (ABT_HOSTS.has(detected.host)) {
-          try {
-            const abtUrl = new URL(`${this.site}/index.php`);
-            abtUrl.searchParams.set('sajax', 'tryaddabtrecord');
-            abtUrl.searchParams.set('host', detected.host);
-            abtUrl.searchParams.set('abtbookid', bookid);
-            const txt = (await fetchText(abtUrl.toString())).trim();
-            const num = /^[0-9]+/.exec(txt);
-            if (!num) return [];
-            bookid = num[0];
-          } catch {
-            return [];
-          }
-        }
-        const path = `/truyen/${detected.host}/1/${bookid}/`;
-        let name = `${detected.host} | ${bookid}`;
-        let cover: string | undefined;
-        try {
-          const infoUrl = new URL(`${this.site}/mobile/bookinfo.php`);
-          infoUrl.searchParams.set('host', detected.host);
-          infoUrl.searchParams.set('hid', bookid);
-          const infoRes = await fetchApi(infoUrl.toString(), {
-            headers: {
-              'x-stv-transport': 'app',
-              'x-requested-with': 'com.sangtacviet.mobilereader',
-              Referer: `${this.site}${path}`,
-            },
-          });
-          const infoJson = await infoRes.json();
-          if (infoJson?.code === 100 && infoJson.book) {
-            const b = infoJson.book;
-            name = (b.tname || b.name || name).trim();
-            if (b.thumb) {
-              cover = this.fixCoverUrl(
-                b.thumb.startsWith('http') ? b.thumb : `${this.site}${b.thumb}`,
-              );
-            }
-          }
-        } catch {
-          // best-effort enrichment; fall back to placeholder name/cover
-        }
-        return [{ name, cover, path }];
-      }
-    }
-    const url = new URL(`${this.site}/io/searchtp/searchBooks`);
-    url.searchParams.set('find', searchTerm); // Tìm trong mô tả
-    url.searchParams.set('findinname', searchTerm); // Tìm tên truyện
-    url.searchParams.set('minc', '0');
-    url.searchParams.set('sort', '');
-    url.searchParams.set('tag', '');
-    url.searchParams.set('p', String(pageNo));
-    const html = await fetchText(url.toString());
-    return this.parseNovelsFromHTML(html);
-  }
-
-  resolveUrl(path: string, isNovel?: boolean): string {
-    return this.site + path;
-  }
 }
 
-export default new SangTacVietPlugin();
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'sangtacviet',
+    name: 'Sáng Tác Việt',
+    baseUrl: SITE,
+    version: '1.2.0',
+    assets: { icon: 'icon.png', customJS: 'custom.js' },
+    resolveBaseUrl: ({ settings, defaultUrl }) =>
+      DOMAINS[String(settings.selectedDomain)] || defaultUrl,
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getSettings: () => [
+      {
+        key: 'selectedDomain',
+        type: InputType.Picker,
+        label: 'Tên miền',
+        defaultValue: 'sangtacviet.app',
+        options: Object.keys(DOMAINS).map(h => ({ label: h, value: h })),
+      },
+      {
+        key: 'translateEnabled',
+        type: InputType.Switch,
+        label: 'Dịch truyện (Mở/Tắt)',
+        defaultValue: true,
+      },
+      {
+        key: 'translateEngine',
+        type: InputType.Picker,
+        label: 'Công cụ dịch (Tiếng Việt)',
+        defaultValue: 'convert',
+        options: [
+          { label: 'Convert', value: 'convert' },
+          { label: 'Bing', value: 'bing' },
+          { label: 'Google', value: 'google' },
+        ],
+      },
+      {
+        key: 'removeSystemMessage',
+        type: InputType.Switch,
+        label: 'Tự động xóa một số tin nhắn hệ thống của STV',
+        defaultValue: false,
+      },
+      {
+        key: 'autoRetry',
+        type: InputType.Switch,
+        label:
+          'Tự động thử lại khi tải chương thất bại (Tối đa 10 lần, cách nhau 1 giây)',
+        defaultValue: false,
+      },
+      {
+        key: 'forceFetch',
+        type: InputType.Switch,
+        label: 'Bắt buộc yêu cầu máy chủ tải lại chương (rescan)',
+        defaultValue: false,
+      },
+      {
+        key: 'autoName',
+        type: InputType.Switch,
+        label: 'Tự động nhận diện & thay tên riêng (theo bảng họ + tần suất)',
+        defaultValue: false,
+      },
+    ],
+    getFilters: () => filters,
+    async search({ ctx, query: searchTerm, page: pageNo, filters }) {
+      const trimmed = searchTerm.trim();
+      if (pageNo === 1 && looksLikeExternalUrl(trimmed)) {
+        const detected = detectHostFromUrl(trimmed);
+        if (detected) {
+          let bookid = detected.bookid;
+          if (ABT_HOSTS.has(detected.host)) {
+            try {
+              const abtUrl = new URL(`${ctx.baseUrl}/index.php`);
+              abtUrl.searchParams.set('sajax', 'tryaddabtrecord');
+              abtUrl.searchParams.set('host', detected.host);
+              abtUrl.searchParams.set('abtbookid', bookid);
+              const txt = (
+                await (await ctx.fetch(abtUrl.toString())).text()
+              ).trim();
+              const num = /^[0-9]+/.exec(txt);
+              if (!num) return { items: [], hasNextPage: false };
+              bookid = num[0];
+            } catch {
+              return { items: [], hasNextPage: false };
+            }
+          }
+          const path = `/truyen/${detected.host}/1/${bookid}/`;
+          let name = `${detected.host} | ${bookid}`;
+          let cover: string | undefined;
+          try {
+            const infoUrl = new URL(`${ctx.baseUrl}/mobile/bookinfo.php`);
+            infoUrl.searchParams.set('host', detected.host);
+            infoUrl.searchParams.set('hid', bookid);
+            const infoRes = await ctx.fetch(infoUrl.toString(), {
+              headers: {
+                'x-stv-transport': 'app',
+                'x-requested-with': 'com.sangtacviet.mobilereader',
+                Referer: `${ctx.baseUrl}${path}`,
+              },
+            });
+            const infoJson = await infoRes.json();
+            if (infoJson?.code === 100 && infoJson.book) {
+              const b = infoJson.book;
+              name = (b.tname || b.name || name).trim();
+              if (b.thumb) {
+                cover = fixCoverUrl(
+                  b.thumb.startsWith('http')
+                    ? b.thumb
+                    : `${ctx.baseUrl}${b.thumb}`,
+                );
+              }
+            }
+          } catch {
+            // best-effort enrichment; fall back to placeholder name/cover
+          }
+          return { items: [{ title: name, cover, path }], hasNextPage: false };
+        }
+      }
+      return list(ctx, pageNo, searchTerm, filters);
+    },
+    async details({ ctx, path: novelPath }) {
+      // Extract host and bookid from path: /truyen/{host}/{sty}/{bookid}/
+      const pathParts = novelPath.replace(/^\/|\/$/g, '').split('/');
+      const bookHost = pathParts[1] || '';
+      const bookId = pathParts[3] || '';
+
+      const headers = {
+        'x-stv-transport': 'app',
+        'x-requested-with': 'com.sangtacviet.mobilereader',
+        Referer: `${ctx.baseUrl}/truyen/${bookHost}/${pathParts[2]}/${bookId}/`,
+      };
+
+      let title = 'Không có tiêu đề',
+        author = '',
+        summary = '',
+        categories = '',
+        cover: string | undefined,
+        status: WorkStatus = WorkStatus.Unknown;
+      const chapters: Chapter[] = [];
+      // Step 1: Fetch novel info via JSON API
+      if (bookHost && bookId) {
+        const infoUrl = new URL(`${ctx.baseUrl}/mobile/bookinfo.php`);
+        infoUrl.searchParams.set('host', bookHost);
+        infoUrl.searchParams.set('hid', bookId);
+        const infoRes = await ctx.fetch(infoUrl.toString(), { headers });
+        const infoJson = await infoRes.json();
+
+        if (infoJson.code === 100 && infoJson.book) {
+          const book = infoJson.book;
+          title = (book.tname || book.name || 'Không có tiêu đề').trim();
+          author = (book.hauthor || book.author || '').trim();
+          summary = decodeHtmlEntities(book.info || '')
+            .replace(/<br\s*\/?>/gi, '\n') // <br>, <br/>, <br />
+            .replace(/\t/g, ' ')
+            .replace(/\r\n|\r/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          categories = (book.category || '').trim();
+          cover = fixCoverUrl(
+            book.thumb && book.thumb.startsWith('http')
+              ? book.thumb
+              : `${ctx.baseUrl}${book.thumb}`,
+          );
+
+          const st = String(book.status ?? '')
+            .trim()
+            .toLowerCase();
+          if (st === '0' || st === 'hoàn thành') status = WorkStatus.Completed;
+          else if (st === '1' || st === 'còn tiếp') status = WorkStatus.Ongoing;
+          else if (st === '2' || st === 'tạm ngưng')
+            status = WorkStatus.OnHiatus;
+          else status = WorkStatus.Unknown;
+        } else {
+          // Fallback to HTML scraping if JSON API fails
+          const res = await ctx.fetch(ctx.baseUrl + novelPath, { headers });
+          const html = await res.text();
+          const $ = parseHTML(html);
+          title =
+            $('meta[property="og:novel:book_name"]').attr('content') ||
+            $('#book_name2').text().trim() ||
+            'Không có tiêu đề';
+          cover = fixCoverUrl($('meta[property="og:image"]').attr('content'));
+          author =
+            $('meta[property="og:novel:author"]').attr('content') ||
+            $('h2').first().text().trim();
+          summary = (
+            $('meta[property="og:description"]').attr('content') ||
+            $('.textzoom').text().trim()
+          ).replace(/\\n/g, '\n');
+          categories = (
+            $('meta[property="og:novel:category"]').attr('content') || ''
+          ).trim();
+          const statusText = (
+            $('meta[property="og:novel:status"]').attr('content') || ''
+          ).trim();
+          if (statusText === 'Hoàn thành') status = WorkStatus.Completed;
+          else if (statusText === 'Còn tiếp') status = WorkStatus.Ongoing;
+          else if (statusText === 'Tạm ngưng') status = WorkStatus.OnHiatus;
+          else status = WorkStatus.Unknown;
+        }
+      }
+
+      // Step 2: Fetch chapter list
+      if (bookHost && bookId) {
+        const chapUrl = new URL(`${ctx.baseUrl}/index.php`);
+        chapUrl.searchParams.set('ngmar', 'chapterlist');
+        chapUrl.searchParams.set('h', bookHost);
+        chapUrl.searchParams.set('bookid', bookId);
+        chapUrl.searchParams.set('sajax', 'getchapterlist');
+        chapUrl.searchParams.set('force', 'true');
+        const chapRes = await ctx.fetch(chapUrl.toString(), { headers });
+        const chapJson = (await chapRes.json()) as {
+          code: number;
+          enckey?: string; // Unknown purpose
+          data: string;
+          oridata?: string;
+          unlocked?: null | Record<string, any>;
+          unvip?: number;
+          val?: number;
+        };
+        if (chapJson.code === 1 && chapJson.data) {
+          const seen: Record<string, boolean> = {};
+          const rows = chapJson.data.split('-//-');
+          let chapterNum = 0;
+          rows.forEach(row => {
+            const trimmed = row.trim();
+            if (!trimmed) return;
+            const cols = trimmed.split('-/-');
+            if (cols.length < 3) return;
+            const chapId = cols[1].trim();
+            const chapName = cols[2].trim();
+            if (!chapId || !chapName) return;
+            const dedup = chapId + '|' + chapName;
+            if (seen[dedup]) return;
+            seen[dedup] = true;
+            chapterNum++;
+            const check_vip = cols[3];
+            const isVip =
+              check_vip &&
+              check_vip !== 'unvip' &&
+              check_vip !== 'unvip\n' &&
+              !(chapJson.unlocked && chapJson.unlocked[chapId as string]);
+            chapters.push({
+              title: isVip ? `[VIP] ${chapName}` : chapName,
+              path: `/truyen/${bookHost}/${cols[0]}/${bookId}/${chapId}/`,
+              number: chapterNum,
+            });
+          });
+          // idk
+          if (bookHost === 'uukanshu') {
+            chapters.reverse();
+          }
+        } else if (chapJson.code === 2) {
+          throw new Error('Truyện đã bị xóa hoặc không có nội dung');
+        } else {
+          throw new Error(`Lỗi không xác định: ${JSON.stringify(chapJson)}`);
+        }
+      }
+
+      return {
+        path: novelPath,
+        title,
+        authors: author ? [author] : [],
+        summary: decodeHtmlEntities(summary),
+        genres: [bookHost, ...categories.split(',').map(s => s.trim())].filter(
+          Boolean,
+        ),
+        cover,
+        status,
+        layout: ChapterLayout.Flat,
+        chapters,
+      };
+    },
+    chapter: ({ ctx, path }) => new ChapterReader(ctx).read(path),
+    resolveUrl: ({ ctx, path }) => ctx.baseUrl + path,
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, action }) =>
+      list(ctx, page, '', {
+        sort: action.type === HomepageType.Latest ? 'update' : 'view',
+      }),
+    );
+  },
+);

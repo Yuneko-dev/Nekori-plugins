@@ -1,11 +1,20 @@
-import { fetchApi } from '@libs/fetch';
-import { type Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { load as loadCheerio } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 const CATEGORIES = [
   {
@@ -165,88 +174,11 @@ const SORT_OPTIONS = [
   { label: '总收藏排序 (Favorites)', value: 'total_favor' },
 ];
 
-class Ciweimao extends NekoriBasePlugin {
-  id = 'ciweimao.com';
-  name = 'Ciweimao';
-  icon = 'icon.svg';
-  site = 'https://www.ciweimao.com';
-  version = '1.0.5';
-  contentType = ContentType.NOVEL;
-  contentWarning = ContentWarning.UNSPECIFIED;
-  imageRequestInit = {
-    headers: { Referer: 'https://www.ciweimao.com/' },
-  };
-
-  filters = {
-    category: {
-      type: FilterTypes.Picker,
-      label: 'Category',
-      value: '0-0',
-      options: CATEGORIES,
-    },
-    ipTags: {
-      type: FilterTypes.CheckboxGroup,
-      label: 'IP Tags',
-      value: [],
-      options: IP_TAGS,
-    },
-    attributeTags: {
-      type: FilterTypes.CheckboxGroup,
-      label: 'Attributes',
-      value: [],
-      options: ATTRIBUTE_TAGS,
-    },
-    sort: {
-      type: FilterTypes.Picker,
-      label: 'Sort By',
-      value: '',
-      options: SORT_OPTIONS,
-    },
-    keyword: {
-      type: FilterTypes.TextInput,
-      label: 'Search by Title',
-      value: '',
-    },
-    wordCount: {
-      type: FilterTypes.Picker,
-      label: 'Word Count',
-      value: '0',
-      options: [
-        { label: '不限 (Any)', value: '0' },
-        { label: '15万以下 (Under 150K)', value: '1' },
-        { label: '15万-30万 (150K-300K)', value: '2' },
-        { label: '30万-50万 (300K-500K)', value: '3' },
-        { label: '50万-100万 (500K-1M)', value: '4' },
-        { label: '100万-200万 (1M-2M)', value: '5' },
-        { label: '200万以上 (Over 2M)', value: '6' },
-      ],
-    },
-    status: {
-      type: FilterTypes.Picker,
-      label: 'Status / Access',
-      value: '0',
-      options: [
-        { label: '不限 (Any)', value: '0' },
-        { label: '完本 (Completed)', value: '1' },
-        { label: '免费作品 (Free Only)', value: '2' },
-      ],
-    },
-    updateTime: {
-      type: FilterTypes.Picker,
-      label: 'Updated',
-      value: '0',
-      options: [
-        { label: '不限 (Any)', value: '0' },
-        { label: '三日内 (Within 3 Days)', value: '1' },
-        { label: '七日内 (Within 7 Days)', value: '2' },
-        { label: '本月内 (Within This Month)', value: '3' },
-        { label: '一月内 (Within 1 Month)', value: '4' },
-      ],
-    },
-  } satisfies Filters;
+class Ciweimao {
+  constructor(private readonly ctx: Context) {}
 
   private async fetchDocument(url: string) {
-    const response = await fetchApi(url);
+    const response = await this.ctx.fetch(url);
     if (!response.ok) {
       throw new Error(`Ciweimao request failed: HTTP ${response.status}`);
     }
@@ -264,8 +196,8 @@ class Ciweimao extends NekoriBasePlugin {
     return loadCheerio(html);
   }
 
-  private parseNovels($: ReturnType<typeof loadCheerio>): Plugin.NovelItem[] {
-    const novels: Plugin.NovelItem[] = [];
+  private parseNovels($: ReturnType<typeof loadCheerio>): Work[] {
+    const novels: Work[] = [];
     const seen = new Set<string>();
 
     $(
@@ -276,7 +208,7 @@ class Ciweimao extends NekoriBasePlugin {
       const href = $link.attr('href');
       if (!href) return;
 
-      const path = new URL(href, this.site).pathname;
+      const path = new URL(href, this.ctx.baseUrl).pathname;
       if (!/^\/book\/\d+\/?$/.test(path) || seen.has(path)) return;
 
       const $image = $item.find('img').first();
@@ -295,28 +227,29 @@ class Ciweimao extends NekoriBasePlugin {
         $image.attr('src');
       const cover =
         rawCover && !rawCover.includes('/resources/images/cover.jpg')
-          ? new URL(rawCover, this.site).href
+          ? new URL(rawCover, this.ctx.baseUrl).href
           : undefined;
 
       seen.add(path);
-      novels.push({ name, path, cover });
+      novels.push({ title: name, path, cover });
     });
 
     return novels;
   }
 
-  private async fetchListingPage(
+  async fetchListingPage(
     pageNo: number,
-    filters?: Plugin.PopularNovelsOptions<typeof this.filters>['filters'],
-    searchTerm = '',
-    showLatestNovels = false,
-  ): Promise<Plugin.NovelItem[]> {
+    filters: Values,
+    query: string,
+    latest: boolean,
+  ): Promise<Work[]> {
+    const searchTerm = query || String(filters.keyword || '').trim();
     const tagIds = new Set([
-      ...(filters?.ipTags?.value || []),
-      ...(filters?.attributeTags?.value || []),
+      ...((filters.ipTags as readonly string[] | undefined) || []),
+      ...((filters.attributeTags as readonly string[] | undefined) || []),
     ]);
     const [categoryType = '0', categoryId = '0'] = (
-      filters?.category?.value || '0-0'
+      (filters.category as string) || '0-0'
     ).split('-');
 
     const facets: string[] = [];
@@ -331,55 +264,25 @@ class Ciweimao extends NekoriBasePlugin {
     const filterPath = [
       categoryType,
       categoryId,
-      filters?.sort?.value || (showLatestNovels ? 'uptime' : '0'),
-      filters?.updateTime?.value || '0',
-      filters?.wordCount?.value || '0',
-      filters?.status?.value || '0',
+      (filters.sort as string) || (latest ? 'uptime' : '0'),
+      (filters.updateTime as string) || '0',
+      (filters.wordCount as string) || '0',
+      (filters.status as string) || '0',
     ].join('-');
     const facetPath = encodeURIComponent(facets.join('-') || '全部');
     const route = `/get-search-book-list/${filterPath}/${facetPath}/${encodeURIComponent(searchTerm)}/${pageNo}`;
-    const $ = await this.fetchDocument(new URL(route, this.site).href);
+    const $ = await this.fetchDocument(new URL(route, this.ctx.baseUrl).href);
     return this.parseNovels($);
   }
 
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    if (!Number.isInteger(pageNo) || pageNo < 1) {
-      throw new Error('Page number must be a positive integer.');
-    }
-
-    const filters = options?.filters;
-    return this.fetchListingPage(
-      pageNo,
-      filters,
-      filters?.keyword?.value.trim(),
-      options?.showLatestNovels,
-    );
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const term = searchTerm.trim();
-    if (!term) return [];
-    if (!Number.isInteger(pageNo) || pageNo < 1) {
-      throw new Error('Page number must be a positive integer.');
-    }
-
-    return this.fetchListingPage(pageNo, undefined, term);
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const path = new URL(novelPath, this.site).pathname;
+  async details(novelPath: string): Promise<Details> {
+    const path = new URL(novelPath, this.ctx.baseUrl).pathname;
     const bookId = path.match(/^\/book\/(\d+)\/?$/)?.[1];
     if (!bookId) {
       throw new Error(`Invalid Ciweimao book path: ${novelPath}`);
     }
 
-    const $ = await this.fetchDocument(`${this.site}/book/${bookId}`);
+    const $ = await this.fetchDocument(`${this.ctx.baseUrl}/book/${bookId}`);
     const $title = $('.book-info h1.book, .book-info h1.title').first();
     const name =
       $title.contents().first().text().trim() ||
@@ -409,21 +312,21 @@ class Ciweimao extends NekoriBasePlugin {
       $('meta[property="og:image"]').attr('content');
     const cover =
       coverUrl && !coverUrl.includes('/resources/images/cover.jpg')
-        ? new URL(coverUrl, this.site).href
+        ? new URL(coverUrl, this.ctx.baseUrl).href
         : undefined;
     const intro = info.find('.intro').text() || $('.book-info').text();
     const status = intro.includes('已完结')
-      ? NovelStatus.Completed
-      : NovelStatus.Ongoing;
+      ? WorkStatus.Completed
+      : WorkStatus.Ongoing;
 
     const $chapters =
       $('#J_ReadAll').length > 0
         ? await this.fetchDocument(
-            `${this.site}/chapter/get_chapter_list_in_chapter_detail?book_id=${bookId}&chapter_id=0&orderby=0`,
+            `${this.ctx.baseUrl}/chapter/get_chapter_list_in_chapter_detail?book_id=${bookId}&chapter_id=0&orderby=0`,
           )
         : $;
 
-    const chapters: Plugin.ChapterItem[] = [];
+    const chapters: Chapter[] = [];
     const chapterPaths = new Set<string>();
     $chapters(
       '.catalogue-list a[href*="/chapter/"], .book-chapter-box a[href*="/chapter/"]',
@@ -442,25 +345,30 @@ class Ciweimao extends NekoriBasePlugin {
       const chapterName = isLocked ? `🔒 ${rawName}` : rawName;
       const number = rawName.match(/第\s*(\d+)\s*章/);
       chapters.push({
-        name: chapterName,
+        title: chapterName,
         path: chapterPath,
-        chapterNumber: number ? Number(number[1]) : index + 1,
+        number: number ? Number(number[1]) : index + 1,
       });
     });
 
     return {
-      name,
+      layout: ChapterLayout.Flat,
+      title: name,
       path: `/book/${bookId}`,
       cover,
-      author,
+      authors: author ? [author] : [],
       summary,
       status,
-      genres: authorLine.split('/')[1]?.trim(),
+      genres: authorLine
+        .split('/')
+        .slice(1, 2)
+        .map(part => part.trim())
+        .filter(Boolean),
       chapters,
     };
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     const chapterId = chapterPath.match(/\/chapter\/(\d+)/)?.[1];
     if (!chapterId) {
       throw new Error(`Invalid Ciweimao chapter path: ${chapterPath}`);
@@ -487,7 +395,7 @@ class Ciweimao extends NekoriBasePlugin {
 
   private parseChapterContent(
     $: ReturnType<typeof loadCheerio>,
-  ): Plugin.ChapterContent | undefined {
+  ): ChapterResult | undefined {
     const $content = $('#J_BookRead');
     if (!$content.length) return undefined;
 
@@ -519,7 +427,7 @@ class Ciweimao extends NekoriBasePlugin {
 
       if (imageSource) {
         try {
-          const url = new URL(imageSource, this.site);
+          const url = new URL(imageSource, this.ctx.baseUrl);
           if (!/^https?:$/.test(url.protocol)) {
             $image.remove();
             return;
@@ -548,15 +456,140 @@ class Ciweimao extends NekoriBasePlugin {
     if (!hasText && !hasImages) return undefined;
 
     return {
-      state: 'ready',
-      type: hasImages ? (hasText ? 'mixed' : 'image') : 'novel',
+      state: ChapterState.Ready,
+      contentType: hasImages
+        ? hasText
+          ? ContentType.Mixed
+          : ContentType.Image
+        : ContentType.Novel,
       html: $content.html() || '',
     };
   }
 
-  override resolveUrl(path: string): string {
-    return new URL(path, this.site).href;
+  resolveUrl(path: string): string {
+    return new URL(path, this.ctx.baseUrl).href;
   }
 }
 
-export default new Ciweimao();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  const items = await new Ciweimao(ctx).fetchListingPage(
+    page,
+    filters,
+    query.trim(),
+    latest,
+  );
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'ciweimao.com',
+    name: 'Ciweimao',
+    version: '1.1.0',
+    baseUrl: 'https://www.ciweimao.com',
+    assets: { icon: 'icon.svg' },
+    imageRequestInit: {
+      headers: { Referer: 'https://www.ciweimao.com/' },
+    },
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'category',
+          label: 'Category',
+          type: InputType.Picker,
+          defaultValue: '0-0',
+          options: CATEGORIES,
+        },
+        {
+          key: 'ipTags',
+          label: 'IP Tags',
+          type: InputType.Checkbox,
+          defaultValue: [],
+          options: IP_TAGS,
+        },
+        {
+          key: 'attributeTags',
+          label: 'Attributes',
+          type: InputType.Checkbox,
+          defaultValue: [],
+          options: ATTRIBUTE_TAGS,
+        },
+        {
+          key: 'sort',
+          label: 'Sort By',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: SORT_OPTIONS,
+        },
+        {
+          key: 'keyword',
+          label: 'Search by Title',
+          type: InputType.Text,
+          defaultValue: '',
+        },
+        {
+          key: 'wordCount',
+          label: 'Word Count',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '不限 (Any)', value: '0' },
+            { label: '15万以下 (Under 150K)', value: '1' },
+            { label: '15万-30万 (150K-300K)', value: '2' },
+            { label: '30万-50万 (300K-500K)', value: '3' },
+            { label: '50万-100万 (500K-1M)', value: '4' },
+            { label: '100万-200万 (1M-2M)', value: '5' },
+            { label: '200万以上 (Over 2M)', value: '6' },
+          ],
+        },
+        {
+          key: 'status',
+          label: 'Status / Access',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '不限 (Any)', value: '0' },
+            { label: '完本 (Completed)', value: '1' },
+            { label: '免费作品 (Free Only)', value: '2' },
+          ],
+        },
+        {
+          key: 'updateTime',
+          label: 'Updated',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '不限 (Any)', value: '0' },
+            { label: '三日内 (Within 3 Days)', value: '1' },
+            { label: '七日内 (Within 7 Days)', value: '2' },
+            { label: '本月内 (Within This Month)', value: '3' },
+            { label: '一月内 (Within 1 Month)', value: '4' },
+          ],
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Ciweimao(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new Ciweimao(ctx).chapter(path),
+    resolveUrl: ({ ctx, path }) => new Ciweimao(ctx).resolveUrl(path),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

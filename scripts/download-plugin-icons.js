@@ -10,15 +10,15 @@ import { compiledPlugins, staticPath } from './plugin-build-utils.js';
 async function downloadIcons() {
   const fallback = fs.readFileSync('public/static/siteNotAvailable.png');
   for (const { dir, plugin } of compiledPlugins()) {
-    if (!plugin.icon) continue;
-    staticPath(plugin.icon);
-    const source = path.join(dir, path.posix.basename(plugin.icon));
+    if (!plugin.assets.icon) continue;
+    staticPath(plugin.assets.icon);
+    const source = path.join(dir, path.posix.basename(plugin.assets.icon));
     // Existing local icons belong to the plugin author, including custom artwork.
     if (fs.existsSync(source)) continue;
     try {
-      if (!plugin.site) throw new Error('Missing site URL');
+      if (!plugin.baseUrl) throw new Error('Missing site URL');
       const response = await fetch(
-        `https://www.google.com/s2/favicons?domain=${encodeURIComponent(plugin.site)}&sz=96&type=png`,
+        `https://www.google.com/s2/favicons?domain=${encodeURIComponent(plugin.baseUrl)}&sz=96&type=png`,
         { signal: AbortSignal.timeout(15000) },
       );
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

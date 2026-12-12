@@ -169,7 +169,7 @@ export async function runPluginChecks(
                     'Whole-plugin timeout (including renderer startup)',
                   ),
                 ),
-              config.timeout * 8 + 15000,
+              config.timeout * 10 + 15000,
             );
           }),
         ]);
@@ -200,10 +200,11 @@ export async function runPluginChecks(
           !['passed', 'skipped'].includes(m.status) ||
           (m.status === 'skipped' &&
             [
-              'popularNovels',
-              'searchNovels',
-              'parseNovel',
-              'parseChapter',
+              'homepage',
+              'homepageAction',
+              'search',
+              'details',
+              'chapter',
             ].includes(m.method)),
       )
         ? 'needs_attention'

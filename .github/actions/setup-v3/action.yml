@@ -1,0 +1,50 @@
+name: Set up the V3 plugin workspace
+description: Build the sibling revisions pinned in the plugin package
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+    - name: Read dependency pins
+      id: pins
+      shell: bash
+      working-directory: Nekori-plugins
+      run: |
+        node -e '
+          const pins = require("./package.json").nekoriRevisions;
+          for (const key of ["api", "reader"]) {
+            if (!/^[0-9a-f]{40}$/.test(pins[key])) throw new Error("Invalid SHA for " + key);
+            console.log(key + "=" + pins[key]);
+          }
+        ' >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: Yuneko-dev/NekoriAPI
+        ref: ${{ steps.pins.outputs.api }}
+        path: NekoriAPI
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: Yuneko-dev/NekoriReader
+        ref: ${{ steps.pins.outputs.reader }}
+        path: NekoriReader
+        persist-credentials: false
+    - name: Build shared API
+      shell: bash
+      working-directory: NekoriAPI
+      run: |
+        corepack enable
+        pnpm install --frozen-lockfile --ignore-scripts
+        pnpm run build
+    - name: Pack shared reader
+      shell: bash
+      working-directory: NekoriReader
+      run: |
+        npm ci --ignore-scripts
+        npm run build
+        npm pack --ignore-scripts
+    - name: Install plugin dependencies without Electron postinstall
+      shell: bash
+      working-directory: Nekori-plugins
+      run: npm ci --ignore-scripts

@@ -1,61 +1,147 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import process from 'node:process';
 
+import {
+  HomepageType,
+  InputType as T,
+  resolveValues,
+  SettingPersistence,
+} from '@nekori/api/plugin';
 import { build } from 'esbuild';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
+// Exercise the same V3 field components the Electron renderer uses. No DOM or network.
 const bundle = await build({
   stdin: {
     contents:
-      "export * from './src/types/filters'; export * from './src/lib/filter-utils';",
+      "export * from './src/components/filters/input-fields'; export * from './src/lib/filter-utils';",
     resolveDir: process.cwd(),
   },
   bundle: true,
   write: false,
   format: 'cjs',
   platform: 'node',
+  external: ['react', 'react-dom'],
 });
 const module = { exports: {} };
 Function(
   'module',
   'exports',
+  'require',
   bundle.outputFiles[0].text,
-)(module, module.exports);
-const { FilterTypes, isFilterValue, getValueFor, addMultiTextValues } =
-  module.exports;
-const cases = [
-  [FilterTypes.TextInput, 'default', '', [false, [], {}, null]],
-  [FilterTypes.Picker, 'default', 'selected', [false, [], {}, null]],
-  [FilterTypes.Switch, true, false, ['', [], {}, null]],
-  [FilterTypes.CheckboxGroup, ['default'], [], ['', false, {}, null]],
-  [
-    FilterTypes.ExcludableCheckboxGroup,
-    { include: ['default'] },
-    {},
-    ['', false, [], null],
-  ],
-  [FilterTypes.MultiText, ['default'], ['a, b'], ['', false, {}, null]],
+)(module, module.exports, createRequire(import.meta.url));
+const { InputFields, addMultiTextValues, listingRequest } = module.exports;
+const card = { type: HomepageType.Custom, title: 'Current', value: 'raw /#' };
+const active = { author: '', enabled: false, count: 0 };
+assert.deepEqual(listingRequest(card, ''), {
+  action: { type: HomepageType.Custom, value: 'raw /#' },
+});
+assert.deepEqual(listingRequest(card, '', active), {
+  query: '',
+  filters: active,
+});
+assert.deepEqual(listingRequest(undefined, '  ', active), {
+  query: '',
+  filters: active,
+});
+assert.deepEqual(listingRequest(undefined, ' title ', active), {
+  query: ' title ',
+  filters: active,
+});
+assert.deepEqual(listingRequest(undefined, ' title '), { query: ' title ' });
+assert.equal(listingRequest(undefined, ' ', {}), undefined);
+const options = [
+  { label: 'Everything', value: '' },
+  { label: 'One', value: 'one' },
+  { label: 'Two', value: 'two' },
+];
+const field = (type, defaultValue, extra) => ({
+  key: type,
+  label: 'Field: ' + type,
+  type,
+  defaultValue,
+  ...extra,
+});
+const definitions = [
+  {
+    type: T.Group,
+    label: 'Group A',
+    children: [
+      field(T.Text, 'title', { autocomplete: true }),
+      field(T.MultiText, ['Slice of Life, Comedy'], { autocomplete: true }),
+      field(T.Password, ''),
+      field(T.Switch, true),
+      { type: T.Separator },
+      field(T.Checkbox, ['one'], { options }),
+      field(T.XCheckbox, { include: ['one'], exclude: ['two'] }, { options }),
+      field(T.Picker, 'one', { options }),
+      field(T.Radio, '', { options }),
+    ],
+  },
+  field(T.Number, 9, { min: 0, max: 10 }),
+  field(T.Range, 8, { min: 0, max: 10, step: 2 }),
+  field(T.DateTime, '2026-01-01T00:00:00.000Z'),
+  field(T.Color, '#ff9933'),
 ];
 
-for (const [type, defaultValue, selected, invalidValues] of cases) {
-  const filter = { type, label: type, value: defaultValue };
-  const value = { type, value: selected };
-  assert.equal(isFilterValue(value, type), true);
-  assert.equal(getValueFor(filter, value), selected);
-  for (const invalid of invalidValues) {
-    const value = { type, value: invalid };
-    assert.equal(isFilterValue(value, type), false);
-    assert.equal(getValueFor(filter, value), defaultValue);
-  }
-  for (const otherType of Object.values(FilterTypes).filter(
-    other => other !== type,
-  )) {
-    const value = { type: otherType, value: selected };
-    assert.equal(isFilterValue(value, type), false);
-    assert.equal(getValueFor(filter, value), defaultValue);
-  }
+const values = resolveValues(definitions, {
+  text: '',
+  switch: false,
+  picker: '',
+  number: 0,
+  checkbox: [],
+  xcheckbox: { include: ['one'], exclude: ['obsolete'] },
+  range: 7,
+  color: 'not-a-colour',
+  stale: true,
+});
+assert.equal(values.text, '');
+assert.equal(values.switch, false);
+assert.equal(values.picker, '');
+assert.equal(values.number, 0);
+assert.deepEqual(values.checkbox, []);
+assert.deepEqual(values.xcheckbox, { include: ['one'], exclude: ['two'] });
+assert.equal(values.range, 8);
+assert.equal(values.color, '#ff9933');
+assert.equal(Object.hasOwn(values, 'stale'), false);
+const render = (kind, nodes, resolved) =>
+  renderToStaticMarkup(
+    React.createElement(InputFields, {
+      kind,
+      definitions: nodes,
+      values: resolved,
+      plugin: {},
+      set: assert.fail,
+    }),
+  );
+const filters = render('filter', definitions, values);
+for (const type of Object.values(T)) {
+  if (type !== T.Group && type !== T.Separator)
+    assert.ok(filters.includes('Field: ' + type), 'Missing field: ' + type);
 }
+for (const marker of [
+  'Group A',
+  '<hr',
+  'Slice of Life, Comedy',
+  'Include',
+  'Exclude',
+  'type="radio"',
+  'type="password"',
+  'type="datetime-local"',
+  'type="range"',
+  'type="color"',
+])
+  assert.ok(filters.includes(marker), 'Missing control: ' + marker);
 
+const settings = [
+  field(T.Text, 'visible', { persistence: SettingPersistence.Session }),
+  field(T.Switch, false, { persistence: SettingPersistence.UntilUpdate }),
+];
+const rendered = render('setting', settings, resolveValues(settings, {}));
+assert.match(rendered, /This session only/);
+assert.match(rendered, /Until plugin update/);
 assert.deepEqual(
   addMultiTextValues(
     ['Action'],
@@ -63,12 +149,6 @@ assert.deepEqual(
   ),
   ['Action', 'Slice of Life, Comedy', 'Fantasy'],
 );
-
-// Optional sibling checkout check keeps the app and authoring contracts aligned.
-if (process.argv[2]) {
-  const normalize = path => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
-  assert.equal(normalize('src/types/filters.ts'), normalize(process.argv[2]));
-}
 console.log(
-  'Filter guards, default fallback and optional runtime parity passed.',
+  'V3 filter and setting controls, field defaults and dynamic options passed.',
 );

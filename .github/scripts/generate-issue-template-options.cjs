@@ -1,7 +1,5 @@
 /* eslint-disable */
 
-const version = require('../../package.json').version;
-const dist = `nekori/v${version}`;
 const fs = require('fs');
 
 const rawText = fs.readFileSync(
@@ -10,11 +8,16 @@ const rawText = fs.readFileSync(
 );
 
 async function main() {
+  const {
+    releaseBranch: dist,
+    releaseBase,
+    indexFile,
+  } = await import('../../scripts/v3-release.js');
   console.log(`Fetching plugins from: ${dist}`);
 
   try {
     const response = await fetch(
-      `https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/${dist}/.dist/plugins.min.json`,
+      `${releaseBase('Yuneko-dev/Nekori-plugins')}/${indexFile}`,
     );
 
     if (!response.ok) {

@@ -1,12 +1,20 @@
-import { fetchApi } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { load as loadCheerio } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 import { decodeLibraryFont, decodeReaderFont, hasPuaChars } from './fonts';
 
@@ -129,105 +137,17 @@ function extractInitialState(html: string): UnknownRecord | undefined {
   return undefined;
 }
 
-function resolveContentType(
-  hasText: boolean,
-  hasImages: boolean,
-): Plugin.ChapterContentType {
-  if (hasText && hasImages) return 'mixed';
-  if (hasImages) return 'image';
-  return 'novel';
+function resolveContentType(hasText: boolean, hasImages: boolean): ContentType {
+  if (hasText && hasImages) return ContentType.Mixed;
+  if (hasImages) return ContentType.Image;
+  return ContentType.Novel;
 }
 
-class FanqiePlugin extends NekoriBasePlugin {
-  id = 'fanqienovel.com';
-  name = 'Fanqie';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.0.2';
-  contentType = ContentType.NOVEL;
-  contentWarning = ContentWarning.UNSPECIFIED;
+const chapterBooks = new Map<string, string>();
+let preferredProxy = '';
 
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: `${SITE}/`,
-    },
-  };
-
-  pluginSettings: Plugin.PluginSettings = {
-    fanqieProxyUrl: {
-      type: 'Text',
-      label:
-        'Máy chủ nội dung (nhiều URL cách bằng |; hỗ trợ {itemId}, {bookId}; xóa trống để tắt proxy)',
-      value: DEFAULT_PROXY_URL,
-    },
-    fanqieProxyTimeout: {
-      type: 'Text',
-      label: 'Thời gian chờ mỗi proxy (giây, 2–60; mặc định 12)',
-      value: '12',
-    },
-    fanqieCookie: {
-      type: 'Text',
-      label: 'Cookie đăng nhập Fanqie SVIP (tùy chọn: name=value; ...)',
-      value: '',
-    },
-  };
-
-  filters = {
-    keyword: {
-      type: FilterTypes.TextInput,
-      label: '关键词搜索 (Search Keyword)',
-      value: '',
-    },
-    gender: {
-      type: FilterTypes.Picker,
-      label: '频道 (Audience)',
-      value: '',
-      options: [
-        { label: '全部 (All)', value: '' },
-        { label: '男生 (Male)', value: '1' },
-        { label: '女生 (Female)', value: '0' },
-      ],
-    },
-    category: {
-      type: FilterTypes.Picker,
-      label: '分类 (Category)',
-      value: '',
-      options: CATEGORY_OPTIONS,
-    },
-    status: {
-      type: FilterTypes.Picker,
-      label: '状态 (Status)',
-      value: '',
-      options: [
-        { label: '全部 (All)', value: '' },
-        { label: '连载中 (Ongoing)', value: '1' },
-        { label: '已完结 (Completed)', value: '0' },
-      ],
-    },
-    wordCount: {
-      type: FilterTypes.Picker,
-      label: '字数 (Word Count)',
-      value: '',
-      options: [
-        { label: '全部 (Any Length)', value: '' },
-        { label: '30万以下 (Under 300K)', value: '0' },
-        { label: '30–50万 (300K–500K)', value: '1' },
-        { label: '50–100万 (500K–1M)', value: '2' },
-        { label: '100–200万 (1M–2M)', value: '3' },
-        { label: '200万以上 (Over 2M)', value: '4' },
-      ],
-    },
-    sort: {
-      type: FilterTypes.Picker,
-      label: '排序 (Sort By)',
-      value: '0',
-      options: [
-        { label: '最热 (Popular)', value: '0' },
-        { label: '最新 (Latest)', value: '1' },
-        { label: '字数 (Word Count)', value: '2' },
-      ],
-    },
-  } satisfies Filters;
+class Fanqie {
+  constructor(private readonly ctx: Context) {}
 
   private extractNovelId(path: string): string | undefined {
     const clean = path.trim();
@@ -295,12 +215,9 @@ class FanqiePlugin extends NekoriBasePlugin {
   }
 
   private getSettingString(key: string, fallback: string): string {
-    const stored = storage.get(key);
+    const stored = this.ctx.settings[key];
     return typeof stored === 'string' ? stored.trim() : fallback;
   }
-
-  private chapterBooks = new Map<string, string>();
-  private preferredProxy = '';
 
   private getProxyUrls(): string[] {
     const configured = this.getSettingString(
@@ -423,11 +340,11 @@ class FanqiePlugin extends NekoriBasePlugin {
     try {
       return await Promise.race([
         (async () => {
-          let response = await fetchApi(url, {
+          let response = await this.ctx.fetch(url, {
             headers: { Accept: 'application/json, text/plain, */*' },
           });
           if (response.status >= 500 && response.status < 600) {
-            response = await fetchApi(url, {
+            response = await this.ctx.fetch(url, {
               headers: { Accept: 'application/json, text/plain, */*' },
             });
           }
@@ -455,12 +372,12 @@ class FanqiePlugin extends NekoriBasePlugin {
     itemId: string,
     bookId?: string,
   ): Promise<{
-    result?: Plugin.ChapterContent;
+    result?: ChapterResult;
     error?: string;
   }> {
     const proxies = this.getProxyUrls();
     if (!proxies.length) return {};
-    const preferred = proxies.indexOf(this.preferredProxy);
+    const preferred = proxies.indexOf(preferredProxy);
     if (preferred > 0) proxies.unshift(...proxies.splice(preferred, 1));
     const errors: string[] = [];
     for (const proxy of proxies) {
@@ -471,7 +388,7 @@ class FanqiePlugin extends NekoriBasePlugin {
         const payload = await this.fetchProxyPayload(url);
         const attempt = this.renderProxyPayload(payload, itemId);
         if (attempt.result) {
-          this.preferredProxy = proxy;
+          preferredProxy = proxy;
           return attempt;
         }
         errors.push(`${host}: ${attempt.error}`);
@@ -493,7 +410,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     payload: unknown,
     itemId: string,
   ): {
-    result?: Plugin.ChapterContent;
+    result?: ChapterResult;
     error?: string;
   } {
     const { content: rawContent, authorSpeak } = this.extractProxyPayload(
@@ -531,8 +448,8 @@ class FanqiePlugin extends NekoriBasePlugin {
 
     return {
       result: {
-        state: 'ready',
-        type: resolveContentType(hasText, body.hasImages),
+        state: ChapterState.Ready,
+        contentType: resolveContentType(hasText, body.hasImages),
         html,
       },
     };
@@ -549,7 +466,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     if (cookie) {
       headers.Cookie = cookie;
     }
-    const response = await fetchApi(url, { headers });
+    const response = await this.ctx.fetch(url, { headers });
     if (!response.ok) {
       throw new Error(
         `Fanqie request failed (${url}): HTTP ${response.status}`,
@@ -589,27 +506,23 @@ class FanqiePlugin extends NekoriBasePlugin {
     }
   }
 
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
     if (!Number.isInteger(pageNo) || pageNo < 1) return [];
 
-    const filters = options?.filters;
-    const keyword = filters?.keyword?.value?.trim() || '';
+    const keyword = term || String(filters.keyword || '').trim();
     if (keyword) {
-      return this.searchNovels(keyword, pageNo);
+      return this.searchByTitle(keyword, pageNo);
     }
 
-    const sort = options?.showLatestNovels ? '1' : filters?.sort?.value || '0';
+    const sort = latest ? '1' : (filters.sort as string) || '0';
 
     const params = new URLSearchParams({
       page_count: String(LIBRARY_PAGE_SIZE),
       page_index: String(pageNo - 1),
-      gender: filters?.gender?.value || '-1',
-      category_id: filters?.category?.value || '-1',
-      creation_status: filters?.status?.value || '-1',
-      word_count: filters?.wordCount?.value || '-1',
+      gender: (filters.gender as string) || '-1',
+      category_id: (filters.category as string) || '-1',
+      creation_status: (filters.status as string) || '-1',
+      word_count: (filters.wordCount as string) || '-1',
       book_type: '-1',
       sort,
     });
@@ -630,9 +543,9 @@ class FanqiePlugin extends NekoriBasePlugin {
 
     const data = isRecord(payload.data) ? payload.data : undefined;
     const bookList = Array.isArray(data?.book_list) ? data.book_list : [];
-    const novels: Plugin.NovelItem[] = [];
+    const novels: Work[] = [];
     const seen = new Set<string>();
-    const unresolvedTitles: { novel: Plugin.NovelItem; bookId: string }[] = [];
+    const unresolvedTitles: { index: number; bookId: string }[] = [];
 
     for (const item of bookList) {
       if (!isRecord(item)) continue;
@@ -645,14 +558,14 @@ class FanqiePlugin extends NekoriBasePlugin {
       if (!/^\d+$/.test(bookId) || !rawName || seen.has(bookId)) continue;
       seen.add(bookId);
 
-      const novel: Plugin.NovelItem = {
-        name: decodeLibraryFont(rawName),
+      const novel: Work = {
+        title: decodeLibraryFont(rawName),
         path: `/page/${bookId}`,
         cover: this.normalizeCover(item.thumb_url ?? item.thumb_uri),
       };
       novels.push(novel);
-      if (hasPuaChars(novel.name)) {
-        unresolvedTitles.push({ novel, bookId });
+      if (hasPuaChars(novel.title)) {
+        unresolvedTitles.push({ index: novels.length - 1, bookId });
       }
     }
 
@@ -663,10 +576,10 @@ class FanqiePlugin extends NekoriBasePlugin {
         { length: Math.min(BOOK_INFO_CONCURRENCY, unresolvedTitles.length) },
         async () => {
           while (nextTitle < unresolvedTitles.length) {
-            const { novel, bookId } = unresolvedTitles[nextTitle++];
+            const { index, bookId } = unresolvedTitles[nextTitle++];
             const info = await this.fetchPlainBookInfo(bookId);
             if (typeof info?.bookName === 'string' && info.bookName.trim()) {
-              novel.name = info.bookName.trim();
+              novels[index] = { ...novels[index], title: info.bookName.trim() };
             }
           }
         },
@@ -676,10 +589,10 @@ class FanqiePlugin extends NekoriBasePlugin {
     return novels;
   }
 
-  async searchNovels(
+  private async searchByTitle(
     searchTerm: string,
     pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
+  ): Promise<Work[]> {
     const term = searchTerm.trim();
     if (!term || !Number.isInteger(pageNo) || pageNo < 1) return [];
 
@@ -702,7 +615,7 @@ class FanqiePlugin extends NekoriBasePlugin {
 
     const data = isRecord(payload.data) ? payload.data : undefined;
     const rows = Array.isArray(data?.ret_data) ? data.ret_data : [];
-    const novels: Plugin.NovelItem[] = [];
+    const novels: Work[] = [];
     const seen = new Set<string>();
 
     for (const row of rows) {
@@ -727,7 +640,7 @@ class FanqiePlugin extends NekoriBasePlugin {
         undefined;
 
       novels.push({
-        name: title,
+        title,
         path: `/page/${bookId}`,
         cover,
       });
@@ -740,7 +653,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     categoryV2: unknown,
     category: unknown,
     completeCategory: unknown,
-  ): string | undefined {
+  ): string[] {
     const genres = new Set<string>();
 
     const parseCategoryArray = (items: unknown[]) => {
@@ -775,7 +688,7 @@ class FanqiePlugin extends NekoriBasePlugin {
       }
     }
 
-    return genres.size ? [...genres].join(', ') : undefined;
+    return [...genres];
   }
 
   private formatSummary(raw: unknown): string | undefined {
@@ -789,20 +702,17 @@ class FanqiePlugin extends NekoriBasePlugin {
     return cleaned || undefined;
   }
 
-  private formatReleaseTime(raw: unknown): string | null {
-    const sec = Number(raw);
-    if (!Number.isFinite(sec) || sec <= 0) return null;
-    try {
-      return new Date(sec * 1000).toISOString().slice(0, 10);
-    } catch {
-      return null;
-    }
+  private formatReleaseTime(raw: unknown): string | undefined {
+    const seconds = Number(raw);
+    if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+    const date = new Date(seconds * 1000);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
   }
 
   private extractChaptersFromVolumes(
     volumes: unknown,
     volumeNames: unknown,
-  ): Plugin.ChapterItem[] {
+  ): Chapter[] {
     if (!Array.isArray(volumes)) return [];
 
     const validVolumes = volumes.filter(
@@ -812,7 +722,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     const hasMultipleVolumes = validVolumes.length > 1;
     const names = Array.isArray(volumeNames) ? volumeNames : [];
 
-    const chapters: Plugin.ChapterItem[] = [];
+    const chapters: Chapter[] = [];
     const seen = new Set<string>();
 
     volumes.forEach((volume: unknown, volumeIndex) => {
@@ -844,15 +754,14 @@ class FanqiePlugin extends NekoriBasePlugin {
             ? entry.volume_name.trim()
             : fallbackVolumeName;
 
-        const chapter: Plugin.ChapterItem = {
-          name: isPaid ? `🔒 ${rawTitle}` : rawTitle,
+        const chapter: Chapter = {
+          page: hasMultipleVolumes && volumeName ? volumeName : undefined,
+          title: isPaid ? `🔒 ${rawTitle}` : rawTitle,
           path: `/reader/${itemId}`,
-          releaseTime: this.formatReleaseTime(entry.firstPassTime),
-          chapterNumber,
+          releasedAt: this.formatReleaseTime(entry.firstPassTime),
+          number: chapterNumber,
         };
-        if (hasMultipleVolumes && volumeName) {
-          chapter.page = volumeName;
-        }
+
         chapters.push(chapter);
       }
     });
@@ -860,7 +769,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     return chapters;
   }
 
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
+  async details(novelPath: string): Promise<Details> {
     const bookId = this.extractNovelId(novelPath);
     if (!bookId) {
       throw new Error(`Invalid Fanqie novel path: ${novelPath}`);
@@ -900,7 +809,7 @@ class FanqiePlugin extends NekoriBasePlugin {
 
     for (const chapter of chapters) {
       const itemId = this.extractChapterId(chapter.path);
-      if (itemId) this.chapterBooks.set(itemId, bookId);
+      if (itemId) chapterBooks.set(itemId, bookId);
     }
 
     const name =
@@ -920,16 +829,19 @@ class FanqiePlugin extends NekoriBasePlugin {
         : '';
     const status =
       creationStatus === '0'
-        ? NovelStatus.Completed
+        ? WorkStatus.Completed
         : creationStatus === '1'
-          ? NovelStatus.Ongoing
-          : NovelStatus.Unknown;
+          ? WorkStatus.Ongoing
+          : WorkStatus.Unknown;
 
     return {
-      name,
+      layout: chapters.some(c => c.page)
+        ? ChapterLayout.Volume
+        : ChapterLayout.Flat,
+      title: name,
       path: `/page/${bookId}`,
       cover: this.normalizeCover(info.thumbUri ?? info.thumbUrl),
-      author,
+      authors: author ? [author] : [],
       summary: this.formatSummary(info.abstract ?? info.description),
       genres: this.formatGenres(
         info.categoryV2,
@@ -1013,7 +925,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     return { html: parts.join(''), hasText, hasImages };
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string, work: string): Promise<ChapterResult> {
     const itemId = this.extractChapterId(chapterPath);
     if (!itemId) {
       throw new Error(`Invalid Fanqie chapter path: ${chapterPath}`);
@@ -1023,7 +935,8 @@ class FanqiePlugin extends NekoriBasePlugin {
     const cookie = this.getCookieHeader();
     let bookId =
       chapterPath.match(/[?&]book_id=(\d+)/)?.[1] ||
-      this.chapterBooks.get(itemId);
+      this.extractNovelId(work) ||
+      chapterBooks.get(itemId);
     let html: string;
     try {
       html = await this.fetchTextStrict(chapterUrl, `${SITE}/`, cookie);
@@ -1043,7 +956,7 @@ class FanqiePlugin extends NekoriBasePlugin {
     const stateBookId = String(chapterData?.bookId ?? '');
     if (/^\d+$/.test(stateBookId)) {
       bookId = stateBookId;
-      this.chapterBooks.set(itemId, bookId);
+      chapterBooks.set(itemId, bookId);
     }
 
     if (!state) {
@@ -1052,13 +965,12 @@ class FanqiePlugin extends NekoriBasePlugin {
 
       if (/bdturing|captcha|verify/i.test(html)) {
         return {
-          state: 'checkpoint',
-          type: 'novel',
+          state: ChapterState.Checkpoint,
+          contentType: ContentType.Novel,
           html:
             '<p>番茄小说触发了人机验证，请在浏览器中完成验证后重试。</p>' +
             '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>',
-          checkpointMessage:
-            'Fanqie verification challenge required in browser',
+          message: 'Fanqie verification challenge required in browser',
           noCache: true,
           noPrefetch: true,
         };
@@ -1121,10 +1033,10 @@ class FanqiePlugin extends NekoriBasePlugin {
         '</blockquote>';
 
       return {
-        state: 'checkpoint',
-        type: contentType,
+        state: ChapterState.Checkpoint,
+        contentType,
         html: `${body.html}${noticeHtml}`,
-        checkpointMessage: proxyAttempt.error
+        message: proxyAttempt.error
           ? `Locked chapter proxy failed (${proxyAttempt.error})`
           : isPaidPublication
             ? 'Fanqie paid publication chapter requires VIP login or proxy'
@@ -1140,13 +1052,13 @@ class FanqiePlugin extends NekoriBasePlugin {
     }
 
     return {
-      state: 'ready',
-      type: resolveContentType(body.hasText, body.hasImages),
+      state: ChapterState.Ready,
+      contentType: resolveContentType(body.hasText, body.hasImages),
       html: body.html,
     };
   }
 
-  override resolveUrl(path: string, isNovel = true): string {
+  resolveUrl(path: string, isNovel = true): string {
     if (isNovel) {
       const bookId = this.extractNovelId(path);
       if (bookId) return `${SITE}/page/${bookId}`;
@@ -1160,4 +1072,136 @@ class FanqiePlugin extends NekoriBasePlugin {
   }
 }
 
-export default new FanqiePlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  const items = await new Fanqie(ctx).browse(
+    page,
+    filters,
+    query.trim(),
+    latest,
+  );
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'fanqienovel.com',
+    name: 'Fanqie',
+    version: '1.1.0',
+    baseUrl: SITE,
+    assets: { icon: 'icon.png' },
+    imageRequestInit: {
+      headers: {
+        Referer: `${SITE}/`,
+      },
+    },
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'keyword',
+          label: '关键词搜索 (Search Keyword)',
+          type: InputType.Text,
+          defaultValue: '',
+        },
+        {
+          key: 'gender',
+          label: '频道 (Audience)',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: '全部 (All)', value: '' },
+            { label: '男生 (Male)', value: '1' },
+            { label: '女生 (Female)', value: '0' },
+          ],
+        },
+        {
+          key: 'category',
+          label: '分类 (Category)',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: CATEGORY_OPTIONS,
+        },
+        {
+          key: 'status',
+          label: '状态 (Status)',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: '全部 (All)', value: '' },
+            { label: '连载中 (Ongoing)', value: '1' },
+            { label: '已完结 (Completed)', value: '0' },
+          ],
+        },
+        {
+          key: 'wordCount',
+          label: '字数 (Word Count)',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: '全部 (Any Length)', value: '' },
+            { label: '30万以下 (Under 300K)', value: '0' },
+            { label: '30–50万 (300K–500K)', value: '1' },
+            { label: '50–100万 (500K–1M)', value: '2' },
+            { label: '100–200万 (1M–2M)', value: '3' },
+            { label: '200万以上 (Over 2M)', value: '4' },
+          ],
+        },
+        {
+          key: 'sort',
+          label: '排序 (Sort By)',
+          type: InputType.Picker,
+          defaultValue: '0',
+          options: [
+            { label: '最热 (Popular)', value: '0' },
+            { label: '最新 (Latest)', value: '1' },
+            { label: '字数 (Word Count)', value: '2' },
+          ],
+        },
+      ];
+    },
+    getSettings: () => [
+      {
+        key: 'fanqieProxyUrl',
+        label:
+          'Máy chủ nội dung (nhiều URL cách bằng |; hỗ trợ {itemId}, {bookId}; xóa trống để tắt proxy)',
+        type: InputType.Text,
+        defaultValue: DEFAULT_PROXY_URL,
+      },
+      {
+        key: 'fanqieProxyTimeout',
+        label: 'Thời gian chờ mỗi proxy (giây, 2–60; mặc định 12)',
+        type: InputType.Text,
+        defaultValue: '12',
+      },
+      {
+        key: 'fanqieCookie',
+        label: 'Cookie đăng nhập Fanqie SVIP (tùy chọn: name=value; ...)',
+        type: InputType.Password,
+        defaultValue: '',
+      },
+    ],
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Fanqie(ctx).details(path),
+
+    chapter: ({ ctx, path, work }) => new Fanqie(ctx).chapter(path, work),
+    resolveUrl: ({ ctx, path, kind }) =>
+      new Fanqie(ctx).resolveUrl(path, kind === 'work'),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

@@ -574,35 +574,14 @@ console unless you attach a debugger.
 
 `customJS` is bundled from `webview/index.ts` or `index.js`; `customCSS` is copied from `webview/style.css`. Rebuild assets after edits. A bare metadata filename is published under `public/static/src/<plugin.id>/`.
 
-The Electron dev client uses a checked-in copy of Nekori's built reader in `public/static/novel-reader/`, including declarations, CSS, VanJS widgets and offline media engines. There is no reader npm dependency or sibling-checkout requirement for normal builds. To refresh the snapshot, run these commands **in Nekori's app/tools/reader-runtime**, then commit the copied files in the plugin repository:
-
-```sh
-npm run build
-node sync-dev-client.mjs /path/to/nekori-plugins
-```
-
-In the plugin repository, `npm run build:reader` builds the Electron adapter from those local files. `build:prepare` includes it. Open Preview runs this real runtime; F12 opens its DevTools. Native Android synthesis, AI services, downloads and chapter navigation are host responsibilities and are not implemented by this standalone preview.
-
-### Files
-
-| Path | Purpose |
-| --- | --- |
-| `public/static/novel-reader/` | Copied app `dist`: runtime, assets, styles, declarations and media vendors. Commit these files. |
-| `src/lib/reader-client.ts` | Electron host adapter. |
-| `public/static/reader-client.js` | Compiled adapter; imports `./novel-reader/index.js` directly. |
-| `src/types/webview/index.d.ts` | Imports the copied declarations for source customJS. |
-
-The copy script updates the first directory. Normal dev-client builds compile the adapter without rebuilding or copying the app runtime.
+The V3 Electron preview consumes the same local `@nekori/reader` package as Android. Follow the [workspace setup](../README.md#development), then use `npm run build:reader` for the adapter in `src/lib/reader-client.ts`. Its runtime and media assets are generated in `public/static/reader-v3/`; do not check them in. F12 opens DevTools. Native Android services are not reproduced by this preview.
 
 ### Reader API
 
-CustomJS runs in WebView, separately from the source plugin's Hermes runtime.
-Use the lowercase global `window.nekori`; `@libs/*` helpers are not injected into this document.
-`src/types/webview/index.d.ts` imports the copied app declarations.
-If you need named types from `plugins/<language>/<PluginName>/webview/index.ts`, use a type-only import:
+CustomJS runs in the preview document, separately from the source plugin. Use `window.nekori` there. `src/types/webview/index.d.ts` imports the shared package declarations. For named types, use a type-only import:
 
 ```ts
-import type { ReaderApi, DashConfig } from '../../../../public/static/novel-reader/index.js';
+import type { ReaderApi, DashConfig } from '@nekori/reader';
 ```
 
 The runtime publishes the global before its controllers finish initializing.

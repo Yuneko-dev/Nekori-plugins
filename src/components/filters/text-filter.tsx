@@ -1,33 +1,38 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { InputType, ValueField, Values } from '@nekori/api/plugin';
 import React, { useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFilterSuggestions } from '@/hooks/useFilterSuggestions';
-import type { Plugin } from '@/types/plugin';
+import type { DevSource } from '@/lib/v3-host';
 
 import { FilterSuggestionsList } from './filter-suggestions-list';
 
 type TextFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.TextInput>;
-  };
+  filter: Extract<ValueField, { type: InputType.Text }>;
   value: string;
   set: (value: string) => void;
-  plugin?: Plugin.PluginSource;
+  plugin: DevSource;
+  kind: 'filter' | 'setting';
+  values: Values;
 };
 
-export function TextFilter({ filter, value, set, plugin }: TextFilterProps) {
+export function TextFilter({
+  filter,
+  value,
+  set,
+  plugin,
+  kind,
+  values,
+}: TextFilterProps) {
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const autocompleteEnabled =
-    filter.filter.autocomplete === true &&
-    typeof plugin?.getFilterSuggestions === 'function';
+  const autocompleteEnabled = filter.autocomplete === true;
 
   const { suggestions, loading } = useFilterSuggestions({
     plugin,
+    kind,
+    values,
     filterKey: filter.key,
     query: value,
     enabled: autocompleteEnabled && focused && !dismissed,
@@ -43,7 +48,7 @@ export function TextFilter({ filter, value, set, plugin }: TextFilterProps) {
   return (
     <div className="space-y-2 relative">
       <Label htmlFor={filter.key} className="text-sm font-medium">
-        {filter.filter.label}
+        {filter.label}
       </Label>
       <Input
         id={filter.key}
@@ -57,7 +62,7 @@ export function TextFilter({ filter, value, set, plugin }: TextFilterProps) {
         onKeyDown={e => {
           if (e.key === 'Escape') setDismissed(true);
         }}
-        placeholder={`Enter ${filter.filter.label.toLowerCase()}...`}
+        placeholder={`Enter ${filter.label.toLowerCase()}...`}
         autoComplete="off"
       />
       {showDropdown && (

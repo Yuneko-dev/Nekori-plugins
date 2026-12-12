@@ -1,3 +1,4 @@
+import type { Chapter, Details } from '@nekori/api/plugin';
 import {
   ArrowRight,
   BookOpen,
@@ -23,7 +24,6 @@ import {
 } from '@/components/ui/tooltip';
 import { useEpubExport } from '@/hooks/useEpubExport';
 import { useAppStore } from '@/store';
-import { Plugin } from '@/types/plugin';
 
 type ParseNovelSectionProps = {
   onNavigateToParseChapter?: () => void;
@@ -40,10 +40,9 @@ export default function ParseNovelSection({
   const clearParseNovelPath = useAppStore(state => state.clearParseNovelPath);
   const setParseChapterPath = useAppStore(state => state.setParseChapterPath);
   const [novelPath, setNovelPath] = useState('');
-  const [sourceNovel, setSourceNovel] = useState<
-    (Plugin.SourceNovel & { totalPages?: number }) | undefined
-  >();
-  const [chapters, setChapters] = useState<Plugin.ChapterItem[]>([]);
+  const [sourceNovel, setSourceNovel] = useState<Details>();
+  const [chapters, setChapters] = useState<readonly Chapter[]>([]);
+  const hasChapterNumber = chapters.some(ch => ch.number !== undefined);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [fetchError, setFetchError] = useState<unknown>(null);
@@ -52,8 +51,6 @@ export default function ParseNovelSection({
   const { exportEpub, isExporting } = useEpubExport({
     plugin: plugin || null,
     sourceNovel,
-    chapters,
-    novelPath,
   });
 
   const fetchNovelByPath = async (path: string) => {
@@ -62,10 +59,10 @@ export default function ParseNovelSection({
       setLoading(true);
       setFetchError(null);
       try {
-        const result = await plugin.parseNovel(path);
+        const result = await plugin.details({ path });
         if (requestGenRef.current !== gen) return;
         setSourceNovel(result);
-        setChapters(result.chapters || []);
+        setChapters(result.chapters);
         setCurrentPage(1);
       } catch (error) {
         if (requestGenRef.current !== gen) return;
@@ -84,15 +81,20 @@ export default function ParseNovelSection({
   };
 
   const fetchPage = async (page: number) => {
-    if (plugin && novelPath && sourceNovel?.totalPages) {
+    if (
+      plugin &&
+      sourceNovel?.totalPages &&
+      page >= 1 &&
+      page <= sourceNovel.totalPages
+    ) {
       const gen = ++requestGenRef.current;
       setLoading(true);
       setFetchError(null);
       try {
-        const result = await (plugin as Plugin.PagePlugin).parsePage(
-          novelPath,
-          page.toString(),
-        );
+        const result = await plugin.getChapterPage({
+          path: sourceNovel.path,
+          page,
+        });
         if (requestGenRef.current !== gen) return;
         setChapters(result.chapters);
         setCurrentPage(page);
@@ -111,6 +113,7 @@ export default function ParseNovelSection({
   useEffect(() => {
     requestGenRef.current += 1;
     setSourceNovel(undefined);
+    setNovelPath('');
     setChapters([]);
     setCurrentPage(1);
     setFetchError(null);
@@ -131,8 +134,9 @@ export default function ParseNovelSection({
   };
 
   const handleParseChapter = (path: string, chapterName?: string) => {
-    const title = [sourceNovel?.name, chapterName].filter(Boolean).join(' - ');
-    setParseChapterPath(path, true, title || undefined);
+    const title = [sourceNovel?.title, chapterName].filter(Boolean).join(' - ');
+    if (!sourceNovel) return;
+    setParseChapterPath(path, sourceNovel.path, true, title || undefined);
     onNavigateToParseChapter?.();
   };
 
@@ -182,7 +186,14 @@ export default function ParseNovelSection({
           <Input
             placeholder="Enter novel path..."
             value={novelPath}
-            onChange={e => setNovelPath(e.target.value)}
+            onChange={e => {
+              ++requestGenRef.current;
+              setNovelPath(e.target.value);
+              setSourceNovel(undefined);
+              setChapters([]);
+              setLoading(false);
+              setFetchError(null);
+            }}
             onKeyPress={handleKeyPress}
             className="flex-1"
             disabled={!plugin}
@@ -246,7 +257,7 @@ export default function ParseNovelSection({
                       src={
                         sourceNovel.cover || '/static/coverNotAvailable.webp'
                       }
-                      alt={sourceNovel.name}
+                      alt={sourceNovel.title}
                       onError={e => {
                         e.currentTarget.onerror = null;
                         e.currentTarget.src = '/static/coverNotAvailable.webp';
@@ -261,8 +272,13 @@ export default function ParseNovelSection({
                   </div>
                   <div className="flex-1">
                     <h3 className="text-2xl font-bold text-foreground mb-3 line-clamp-3">
-                      {sourceNovel.name}
+                      {sourceNovel.title}
                     </h3>
+                    {!!sourceNovel.alternativeNames?.length && (
+                      <p className="text-sm text-muted-foreground mb-3">
+                        {sourceNovel.alternativeNames.join(' · ')}
+                      </p>
+                    )}
                     <div className="grid grid-cols-2 gap-3 mb-4">
                       {sourceNovel.status && (
                         <div>
@@ -274,33 +290,33 @@ export default function ParseNovelSection({
                           </Badge>
                         </div>
                       )}
-                      {sourceNovel.author && (
+                      {!!sourceNovel.authors?.length && (
                         <div>
                           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
                             Author
                           </p>
                           <p className="text-sm text-foreground line-clamp-1">
-                            {sourceNovel.author}
+                            {sourceNovel.authors.join(', ')}
                           </p>
                         </div>
                       )}
-                      {sourceNovel.artist && (
+                      {!!sourceNovel.artists?.length && (
                         <div>
                           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
                             Artist
                           </p>
                           <p className="text-sm text-foreground line-clamp-1">
-                            {sourceNovel.artist}
+                            {sourceNovel.artists.join(', ')}
                           </p>
                         </div>
                       )}
-                      {sourceNovel.rating && (
+                      {sourceNovel.ratingOutOfFive !== undefined && (
                         <div>
                           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
                             Rating
                           </p>
                           <p className="text-sm text-foreground">
-                            {sourceNovel.rating.toFixed(1)} / 5.0
+                            {sourceNovel.ratingOutOfFive.toFixed(1)} / 5.0
                           </p>
                         </div>
                       )}
@@ -331,7 +347,11 @@ export default function ParseNovelSection({
                             size="sm"
                             className="gap-2 bg-transparent"
                             onClick={exportEpub}
-                            disabled={isExporting || chapters.length === 0}
+                            disabled={
+                              isExporting ||
+                              (!sourceNovel.chapters.length &&
+                                (sourceNovel.totalPages ?? 1) <= 1)
+                            }
                           >
                             <Download className="w-4 h-4" />
                             {isExporting ? 'Exporting...' : 'Export EPUB'}
@@ -349,13 +369,13 @@ export default function ParseNovelSection({
                   </div>
                 </div>
 
-                {sourceNovel.genres && (
+                {!!sourceNovel.genres?.length && (
                   <div>
                     <h4 className="font-semibold text-foreground mb-2">
                       Genres
                     </h4>
                     <div className="flex flex-wrap gap-2">
-                      {sourceNovel.genres.split(/,\s*/).map((genre, index) => (
+                      {sourceNovel.genres.map((genre, index) => (
                         <Badge key={`genre-${index}`} variant="secondary">
                           {genre}
                         </Badge>
@@ -398,26 +418,24 @@ export default function ParseNovelSection({
                       </p>
                     </div>
                   )}
-                  {chapters.length > 0 && chapters[0].releaseTime && (
+                  {chapters.length > 0 && chapters[0].releasedAt && (
                     <div>
                       <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
                         First Chapter
                       </p>
                       <p className="font-semibold text-foreground">
-                        {formatDate(chapters[0].releaseTime)}
+                        {formatDate(chapters[0].releasedAt)}
                       </p>
                     </div>
                   )}
                   {chapters.length > 0 &&
-                    chapters[chapters.length - 1].releaseTime && (
+                    chapters[chapters.length - 1].releasedAt && (
                       <div>
                         <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
                           Last Updated
                         </p>
                         <p className="font-semibold text-foreground">
-                          {formatDate(
-                            chapters[chapters.length - 1].releaseTime,
-                          )}
+                          {formatDate(chapters[chapters.length - 1].releasedAt)}
                         </p>
                       </div>
                     )}
@@ -500,9 +518,6 @@ export default function ParseNovelSection({
                       )),
                     }}
                     fixedHeaderContent={() => {
-                      const hasChapterNumber = chapters.some(
-                        ch => ch.chapterNumber,
-                      );
                       return (
                         <tr className="border-b border-border bg-muted/50">
                           <th className="text-left py-3 px-4 font-semibold text-foreground w-16">
@@ -526,16 +541,18 @@ export default function ParseNovelSection({
                       );
                     }}
                     itemContent={(index, chapter) => {
-                      const hasChapterNumber = chapters.some(
-                        ch => ch.chapterNumber,
-                      );
                       return (
                         <>
                           <td className="py-2.5 px-4 text-muted-foreground text-xs">
                             {index}
                           </td>
                           <td className="py-2.5 px-4 text-foreground">
-                            {chapter.name}
+                            {chapter.page && (
+                              <Badge variant="secondary" className="mr-2">
+                                {chapter.page}
+                              </Badge>
+                            )}
+                            {chapter.title}
                           </td>
                           <td className="py-2.5 px-4">
                             <div className="flex gap-1">
@@ -568,7 +585,7 @@ export default function ParseNovelSection({
                                     onClick={() =>
                                       handleParseChapter(
                                         chapter.path,
-                                        chapter.name,
+                                        chapter.title,
                                       )
                                     }
                                   >
@@ -582,11 +599,11 @@ export default function ParseNovelSection({
                             </div>
                           </td>
                           <td className="py-2.5 px-4 text-muted-foreground text-xs">
-                            {formatDate(chapter.releaseTime)}
+                            {formatDate(chapter.releasedAt)}
                           </td>
                           {hasChapterNumber && (
                             <td className="py-2.5 px-4 text-muted-foreground text-xs">
-                              {chapter.chapterNumber || '-'}
+                              {chapter.number ?? '-'}
                             </td>
                           )}
                         </>

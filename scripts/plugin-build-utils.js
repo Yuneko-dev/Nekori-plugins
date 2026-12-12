@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 
+import * as sdk from '@nekori/api/plugin';
 import fastGlob from 'fast-glob';
 
 export const pluginEntries = () =>
@@ -10,65 +12,80 @@ export const pluginEntries = () =>
     })
     .sort();
 
-const createRecursiveProxy = () => {
-  const target = {};
-  return new Proxy(target, {
-    get(target, prop) {
-      if (prop === 'get') return a => a;
-      if (!target[prop]) target[prop] = createRecursiveProxy();
-      return target[prop];
-    },
-  });
-};
+export const devSubset = process.env.NEKORI_DEV_SUBSET === '1';
 
-export function readPlugin(file) {
-  const proxy = createRecursiveProxy();
-  const metadata = {
-    ContentWarning: { UNSPECIFIED: 0, SAFE: 1, MIXED: 2, NSFW: 3 },
-    ContentType: {
-      NOVEL: 'novel',
-      IMAGE: 'image',
-      VIDEO: 'video',
-      MIXED: 'mixed',
-    },
-  };
-  // Match the host evaluator: esbuild's footer populates exports.default.
-  return Function(
+export function bundleFor(entry) {
+  const [, language, name] = entry.split('/');
+  return '.js/plugins/' + language + '/' + name + '.js';
+}
+
+// Execute only the registration step of the trusted local build. The SDK must
+// own the dispatch registry; a legacy export or bundled copy cannot pass.
+export function readPlugin(file, code = fs.readFileSync(file, 'utf8')) {
+  const plugin = Function(
     'require',
     'module',
-    `const exports = module.exports = {};
-    ${fs.readFileSync(file, 'utf8')};
-    return exports.default;
-  `,
-  )(
-    name =>
-      ['@libs/pluginMetadata', '@nekori/pluginMetadata'].includes(name)
-        ? metadata
-        : proxy,
-    {},
-  );
+    'const exports = module.exports = {};\n' +
+      code +
+      '\n;return module.exports.default;',
+  )(name => (name === '@nekori/api/plugin' ? sdk : Object.freeze({})), {});
+  sdk.validatePluginDefinition(plugin);
+  sdk.createPluginDispatcher(plugin);
+  if (
+    plugin.outputTarget !== undefined &&
+    plugin.outputTarget !== sdk.OutputTarget.JavaScript
+  )
+    throw new Error(file + ': V3 publishes JavaScript only');
+  const {
+    id,
+    name,
+    version,
+    baseUrl,
+    defaultContentType,
+    contentWarning,
+    hostPermissions,
+  } = plugin;
+  const assets = {};
+  for (const field of ['icon', 'customJS', 'customCSS']) {
+    const asset = plugin.assets[field];
+    if (asset !== undefined)
+      assets[field] = sdk.resolveAssetOutputPath(id, asset);
+  }
+  return {
+    apiVersion: 3,
+    id,
+    name,
+    version,
+    baseUrl,
+    assets,
+    lang: sdk.resolvePluginLanguage(plugin.lang, file.split('/').at(-2)),
+    defaultContentType,
+    contentWarning,
+    hostPermissions,
+    outputTarget: sdk.OutputTarget.JavaScript,
+  };
 }
 
 export function staticPath(relative) {
-  if (
-    typeof relative !== 'string' ||
-    !relative ||
-    /[\\:?#]/.test(relative) ||
-    [...relative].some(char => char.charCodeAt(0) < 32) ||
-    relative.split('/').some(part => !part || part === '.' || part === '..')
-  ) {
-    throw new Error(`Invalid static asset path: ${String(relative)}`);
-  }
+  sdk.assertRelativeAssetPath(relative);
   return path.resolve('public/static', relative);
 }
 
 export function compiledPlugins() {
-  return pluginEntries().map(entry => {
-    const [, language, name] = entry.split('/');
-    const file = path.join('.js/plugins', language, `${name}.js`);
+  const plugins = [];
+  const seen = new Set();
+  for (const entry of pluginEntries()) {
+    const file = bundleFor(entry);
     if (!fs.existsSync(file)) {
-      throw new Error(`Missing ${file}; run npm run build:plugins first.`);
+      if (devSubset) continue;
+      throw new Error('Missing ' + file + '; run npm run build:plugins first.');
     }
-    return { dir: path.dirname(entry), plugin: readPlugin(file) };
-  });
+    const plugin = readPlugin(file);
+    if (seen.has(plugin.id))
+      throw new Error('Duplicate plugin id: ' + plugin.id);
+    seen.add(plugin.id);
+    plugins.push({ dir: path.posix.dirname(entry), file, plugin });
+  }
+  if (!plugins.length) throw new Error('No active V3 plugins found');
+  return plugins;
 }

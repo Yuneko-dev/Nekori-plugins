@@ -1,3 +1,7 @@
 {
-    "extends": "../../../../tsconfig.webview.json",
+  "extends": "../../../../tsconfig.webview.json",
+  "include": [
+    "*.ts"
+  ],
+  "exclude": []
 }

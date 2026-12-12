@@ -1,16 +1,13 @@
 import { Moon, Sun } from 'lucide-react';
 import React from 'react';
 
+import PluginChips from '@/components/plugin-chips';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
-import {
-  getPluginDisplayName,
-  getPluginNameColor,
-} from '@/lib/plugin-metadata';
-import { Plugin } from '@/types/plugin';
+import type { PluginMetadata } from '@/lib/plugin-metadata';
 
 type PluginHeaderProps = {
-  selectedPlugin?: Plugin.PluginSource;
+  selectedPlugin?: PluginMetadata;
 };
 
 export default function PluginHeader({ selectedPlugin }: PluginHeaderProps) {
@@ -23,26 +20,24 @@ export default function PluginHeader({ selectedPlugin }: PluginHeaderProps) {
   const isDark = theme === 'dark';
 
   return (
-    <header className="border-b border-border">
+    <header className="shrink-0 border-b border-border">
       <div className="px-8 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-[var(--color-accent-soft)] text-xl font-semibold text-[var(--color-accent-strong)] transition-colors">
             ね
           </span>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-sm font-semibold text-foreground">
               Plugin Playground
             </h1>
-            <p
-              className="text-xs text-muted-foreground"
-              style={{
-                color: selectedPlugin
-                  ? getPluginNameColor(selectedPlugin)
-                  : undefined,
-              }}
-            >
-              {selectedPlugin ? getPluginDisplayName(selectedPlugin) : ''}
-            </p>
+            {selectedPlugin && (
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span className="[overflow-wrap:anywhere]">
+                  {selectedPlugin.name}
+                </span>
+                <PluginChips plugin={selectedPlugin} />
+              </p>
+            )}
           </div>
         </div>
         <Button

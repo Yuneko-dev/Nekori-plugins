@@ -1,9 +1,10 @@
-import { Filters, FilterTypes } from '@libs/filterInputs';
-export default {
-  sort: {
-    type: FilterTypes.Picker,
+import { type FilterNode, InputType } from '@nekori/api/plugin';
+export default [
+  {
+    key: 'sort',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: 'view',
+    defaultValue: 'view',
     options: [
       { label: 'Không sắp xếp', value: '' },
       { label: 'Mới nhập kho', value: 'new' },
@@ -17,10 +18,11 @@ export default {
       { label: 'Đề cử', value: 'auto' },
     ],
   },
-  minc: {
-    type: FilterTypes.Picker,
+  {
+    key: 'minc',
+    type: InputType.Picker,
     label: 'Số chương tối thiểu',
-    value: '0',
+    defaultValue: '0',
     options: [
       { label: 'Tất cả', value: '0' },
       { label: '> 50', value: '50' },
@@ -32,10 +34,11 @@ export default {
       { label: '> 2000', value: '2000' },
     ],
   },
-  category: {
-    type: FilterTypes.Picker,
+  {
+    key: 'category',
+    type: InputType.Picker,
     label: 'Thể loại chính',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Huyền huyễn', value: 'hh' },
@@ -50,10 +53,11 @@ export default {
       { label: 'Light Novel', value: 'ln' },
     ],
   },
-  type: {
-    type: FilterTypes.Picker,
+  {
+    key: 'type',
+    type: InputType.Picker,
     label: 'Loại truyện',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Truyện sáng tác', value: 'sangtac' },
@@ -63,10 +67,11 @@ export default {
       { label: 'Truyện scan ảnh', value: 'scan' },
     ],
   },
-  step: {
-    type: FilterTypes.Picker,
+  {
+    key: 'step',
+    type: InputType.Picker,
     label: 'Trạng thái đăng',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Hoàn thành', value: '3' },
@@ -75,10 +80,11 @@ export default {
       { label: 'Không tạm ngưng', value: '5' },
     ],
   },
-  host: {
-    type: FilterTypes.Picker,
+  {
+    key: 'host',
+    type: InputType.Picker,
     label: 'Nguồn truyện',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: '[Vip] fanqie (Cà Chua)', value: 'fanqie' },
@@ -96,10 +102,11 @@ export default {
       { label: '[LN] wenku8', value: 'wenku8' },
     ],
   },
-  tag: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'tag',
+    type: InputType.Checkbox,
     label: 'Nhãn',
-    value: [],
+    defaultValue: [],
     options: [
       { label: 'Đô Thị', value: 'dothi' },
       { label: 'Xuyên Qua', value: 'xuyenqua' },
@@ -123,4 +130,4 @@ export default {
       { label: 'Nhanh Xuyên', value: 'nhanhxuyen' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

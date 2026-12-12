@@ -1,0 +1,79 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const { nekoriRevisions } = JSON.parse(readFileSync('package.json', 'utf8'));
+for (const [directory, expected] of [
+  ['../NekoriAPI', nekoriRevisions.api],
+  ['../NekoriReader', nekoriRevisions.reader],
+]) {
+  if (!existsSync(resolve(directory, '.git')))
+    throw new Error(
+      'Missing ' + directory + '. Follow the setup steps in README.md.',
+    );
+  const git = (...args) =>
+    execFileSync('git', ['-C', directory, ...args], {
+      encoding: 'utf8',
+    }).trim();
+  if (
+    git('rev-parse', 'HEAD') !== expected ||
+    git('status', '--porcelain', '--untracked-files=no')
+  )
+    throw new Error(
+      'Save any edits in ' +
+        directory +
+        ', check out ' +
+        expected +
+        ' and rebuild (see README.md).',
+    );
+}
+
+const api = 'node_modules/@nekori/api';
+const identity = 'react-native/core-identity';
+if (
+  !existsSync(resolve(api, 'dist', identity + '.js')) ||
+  realpathSync(api) !== realpathSync('../NekoriAPI/packages/api')
+)
+  throw new Error('Build the pinned NekoriAPI and run npm ci (see README.md).');
+const { runtimeIdentity } = await import(
+  '../node_modules/@nekori/api/dist/react-native/core-identity.js'
+);
+if (
+  !readFileSync(resolve(api, 'src', identity + '.ts'), 'utf8').includes(
+    runtimeIdentity.sdkFingerprint,
+  )
+)
+  throw new Error(
+    'Rebuild NekoriAPI at the pinned revision with pnpm run build.',
+  );
+
+const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+const reader = lock.packages['node_modules/@nekori/reader'];
+const tar = reader.resolved.slice('file:'.length);
+if (
+  !existsSync(tar) ||
+  'sha512-' +
+    createHash('sha512').update(readFileSync(tar)).digest('base64') !==
+    reader.integrity
+)
+  throw new Error('Rebuild and pack the pinned NekoriReader (see README.md).');
+
+// Compare the actual files used by build-reader-client.js, not npm's hidden cache.
+for (const file of [
+  'index.js',
+  'styles/reader.css',
+  'vendor/hls.min.js',
+  'vendor/videojs.min.js',
+]) {
+  const built = resolve('../NekoriReader/dist', file);
+  const installed = resolve('node_modules/@nekori/reader/dist', file);
+  if (
+    !existsSync(built) ||
+    !existsSync(installed) ||
+    !readFileSync(installed).equals(readFileSync(built))
+  )
+    throw new Error(
+      'Rebuild and pack NekoriReader, then run npm ci (see README.md).',
+    );
+}

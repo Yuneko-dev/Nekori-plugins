@@ -1,18 +1,31 @@
 import {
-  Filters,
-  FilterToValues,
-  FilterTypes,
-  isFilterValue,
-  ValueOfFilter,
-} from '../types/filters';
+  type HomepageAction,
+  type HomepageEntry,
+  HomepageType,
+  type Values,
+} from '@nekori/api/plugin';
 
-export const getValueFor = <T extends FilterTypes>(
-  filter: Filters[string],
-  value: FilterToValues<Filters>[string],
-): ValueOfFilter<T> =>
-  (isFilterValue(value, filter.type)
-    ? value.value
-    : filter.value) as ValueOfFilter<T>;
+type ListingRequest =
+  | { action: HomepageAction }
+  | { query: string; filters?: Values };
+
+/** Apply always searches, even from a card and without a keyword. */
+export function listingRequest(
+  entry: HomepageEntry | undefined,
+  query: string,
+  filters?: Values,
+): ListingRequest | undefined {
+  if (filters && Object.keys(filters).length)
+    return { query: query.trim() ? query : '', filters };
+  if (query.trim()) return { query };
+  if (!entry) return;
+  return {
+    action:
+      entry.type === HomepageType.Custom
+        ? { type: entry.type, value: entry.value }
+        : { type: entry.type },
+  };
+}
 
 /** Split pasted/submitted MultiText input on newlines only so commas stay literal. */
 export const addMultiTextValues = (

@@ -1,20 +1,13 @@
-import type { Filter } from '@libs/filterInputs';
-import { FilterTypes } from '@libs/filterInputs';
+import type { Exclusions, InputType, ValueField } from '@nekori/api/plugin';
 import React from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 
 type ExcludableCheckboxFilterProps = {
-  filter: {
-    key: string;
-    filter: Filter<FilterTypes.ExcludableCheckboxGroup>;
-  };
-  value: {
-    include?: string[];
-    exclude?: string[];
-  };
-  set: (value: { include?: string[]; exclude?: string[] }) => void;
+  filter: Extract<ValueField, { type: InputType.XCheckbox }>;
+  value: Exclusions;
+  set: (value: Exclusions) => void;
 };
 
 type CheckState = 'unchecked' | 'included' | 'excluded';
@@ -25,15 +18,15 @@ export function ExcludableCheckboxFilter({
   set,
 }: ExcludableCheckboxFilterProps) {
   const getState = (optionValue: string): CheckState => {
-    if (value.include?.includes(optionValue)) return 'included';
-    if (value.exclude?.includes(optionValue)) return 'excluded';
+    if (value.include.includes(optionValue)) return 'included';
+    if (value.exclude.includes(optionValue)) return 'excluded';
     return 'unchecked';
   };
 
   const toggleOption = (optionValue: string) => {
     const currentState = getState(optionValue);
-    let newInclude = value.include || [];
-    let newExclude = value.exclude || [];
+    let newInclude = value.include;
+    let newExclude = value.exclude;
 
     switch (currentState) {
       case 'unchecked':
@@ -56,9 +49,9 @@ export function ExcludableCheckboxFilter({
 
   return (
     <div className="space-y-3">
-      <Label className="text-sm font-medium">{filter.filter.label}</Label>
+      <Label className="text-sm font-medium">{filter.label}</Label>
       <div className="space-y-2">
-        {filter.filter.options.map(option => {
+        {filter.options.map(option => {
           const state = getState(option.value);
           return (
             <button

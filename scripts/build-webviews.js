@@ -15,14 +15,14 @@ export function planAssets(plugins) {
       .map(file => path.join(dir, 'webview', file))
       .find(file => fs.existsSync(file));
     const css = path.join(dir, 'webview/style.css');
-    if (webview && !plugin.customJS) {
+    if (webview && !plugin.assets.customJS) {
       throw new Error(`${dir}: webview entry requires customJS metadata.`);
     }
-    if (fs.existsSync(css) && !plugin.customCSS) {
+    if (fs.existsSync(css) && !plugin.assets.customCSS) {
       throw new Error(`${dir}: webview/style.css requires customCSS metadata.`);
     }
     for (const field of ['icon', 'customCSS', 'customJS']) {
-      const relative = plugin[field];
+      const relative = plugin.assets[field];
       if (relative === undefined) continue;
       const destination = staticPath(relative);
       const source =

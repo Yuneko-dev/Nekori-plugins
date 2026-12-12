@@ -1,10 +1,15 @@
-import { fetchText } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType } from '@nekori/pluginMetadata';
-
-import { Plugin } from '@/types/plugin';
+import {
+  ChapterLayout,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 
 type PlaylistItem = {
   name: string;
@@ -127,122 +132,104 @@ const iptvPlaylistParser = {
   },
 };
 
-class M3UPlayerPlugin extends NekoriBasePlugin {
-  id = 'yuneko.m3uplayer';
-  name = 'M3U Player';
-  icon = 'icon.png';
-  version = '1.1.2';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
-
-  pluginSettings: Plugin.PluginSettings = {
-    m3uUrl: {
-      value: '',
-      label: 'M3U URL',
-      type: 'Text',
-    },
-    referer: {
-      value: '',
-      label: 'Referer URL (Optional)',
-      type: 'Text',
-    },
-  };
-
-  get site(): string {
-    const url = (storage.get('referer') ||
-      this.pluginSettings.referer.value) as string;
-    return url || 'https://vnepg.site';
-  }
-
-  get m3uUrl(): string {
-    const url = (storage.get('m3uUrl') ||
-      this.pluginSettings.m3uUrl.value) as string;
-    if (!url)
-      throw new Error(
-        'Please add a valid M3U playlist URL in the plugin settings.',
-      );
-    return url;
-  }
-
-  async popularNovels(pageNo: number): Promise<Plugin.NovelItem[]> {
-    if (pageNo > 1 || !this.m3uUrl) return [];
-    const text = await fetchText(this.m3uUrl);
-
-    const playlist = iptvPlaylistParser.parse(text);
-
-    return playlist.items.map(item => {
-      const params = new URLSearchParams();
-      params.set('url', item.url);
-      params.set('name', item.name);
-      if (item.tvg.logo) params.set('logo', item.tvg.logo);
-      // if (item.http['user-agent']) params.set('ua', item.http['user-agent']);
-
-      return {
-        name: item.name,
-        path: `/m3u?${params.toString()}`,
-        cover: item.tvg.logo || undefined,
-      };
+async function channels(ctx: Context, page: number, query = '') {
+  if (page > 1) return { items: [], hasNextPage: false };
+  const { m3uUrl } = ctx.settings;
+  if (typeof m3uUrl !== 'string' || !m3uUrl.trim())
+    throw new Error(
+      'Please add a valid M3U playlist URL in the plugin settings.',
+    );
+  const response = await ctx.fetch(m3uUrl);
+  if (!response.ok) throw new Error('Playlist HTTP ' + response.status);
+  const playlist = iptvPlaylistParser.parse(await response.text());
+  const needle = query.toLowerCase();
+  const items: Work[] = [];
+  for (const item of playlist.items) {
+    if (!item.name.toLowerCase().includes(needle)) continue;
+    const params = new URLSearchParams();
+    params.set('url', item.url);
+    params.set('name', item.name);
+    if (item.tvg.logo) params.set('logo', item.tvg.logo);
+    items.push({
+      title: item.name,
+      path: '/m3u?' + params,
+      cover: item.tvg.logo || undefined,
     });
   }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    if (pageNo > 1) return [];
-    const novels = await this.popularNovels(1);
-    return novels.filter(n =>
-      n.name.toLowerCase().includes(searchTerm.toLowerCase()),
-    );
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    if (!novelPath.startsWith('/m3u?')) {
-      throw new Error('Invalid URL');
-    }
-    const params = new URLSearchParams(novelPath.split('?')[1]);
-    const name = params.get('name') || 'Unknown';
-    const cover = params.get('logo') || undefined;
-
-    return {
-      path: novelPath,
-      name,
-      cover,
-      status: NovelStatus.Ongoing,
-      chapters: [
-        {
-          name,
-          path: novelPath,
-          chapterNumber: 1,
-        },
-      ],
-    };
-  }
-
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    if (!chapterPath.startsWith('/m3u?')) {
-      throw new Error('Invalid URL');
-    }
-    const params = new URLSearchParams(chapterPath.split('?')[1]);
-    const url = params.get('url') || '';
-
-    return {
-      noCache: true,
-      noPrefetch: true,
-      type: 'video',
-      html: [
-        '<meta name="nekori-video-mode" content="direct">',
-        '<meta name="nekori-video-type" content="m3u8">',
-        `<meta name="nekori-video-url" content="${url}">`,
-        '<meta id="nekori-video-disable-progress"/>',
-      ].join('\n'),
-      state: 'ready',
-    };
-  }
-
-  resolveUrl(path: string): string {
-    return this.site;
-  }
+  return { items, hasNextPage: false };
 }
 
-export default new M3UPlayerPlugin();
+function channel(path: string) {
+  if (!path.startsWith('/m3u?')) throw new Error('Invalid URL');
+  return new URLSearchParams(path.slice(5));
+}
+
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'yuneko.m3uplayer',
+    name: 'M3U Player',
+    assets: { icon: 'icon.png' },
+    version: '1.2.0',
+    baseUrl: 'https://vnepg.site',
+    defaultContentType: ContentType.Video,
+    getSettings: () => [
+      {
+        key: 'm3uUrl',
+        label: 'M3U URL',
+        type: InputType.Text,
+        defaultValue: '',
+      },
+      {
+        key: 'referer',
+        label: 'Referer URL (Optional)',
+        type: InputType.Text,
+        defaultValue: '',
+      },
+    ],
+    resolveBaseUrl({ settings, defaultUrl }) {
+      const url = settings.referer;
+      return typeof url === 'string' && url.trim() ? url.trim() : defaultUrl;
+    },
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    search: ({ ctx, query, page }) => channels(ctx, page, query),
+    details({ path }) {
+      const params = channel(path);
+      const title = params.get('name') || 'Unknown';
+      return {
+        path,
+        title,
+        cover: params.get('logo') || undefined,
+        status: WorkStatus.Ongoing,
+        layout: ChapterLayout.Flat,
+        chapters: [{ title, path, number: 1 }],
+      };
+    },
+    chapter({ path }) {
+      const url = channel(path).get('url');
+      if (!url) throw new Error('Missing channel URL');
+      const encoded = url
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;');
+      return {
+        noCache: true,
+        noPrefetch: true,
+        contentType: ContentType.Video,
+        state: ChapterState.Ready,
+        html: [
+          '<meta name="nekori-video-mode" content="direct">',
+          '<meta name="nekori-video-type" content="m3u8">',
+          '<meta name="nekori-video-url" content="' + encoded + '">',
+          '<meta id="nekori-video-disable-progress"/>',
+        ].join('\n'),
+      };
+    },
+    resolveUrl: ({ ctx }) => ctx.baseUrl,
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page }) =>
+      channels(ctx, page),
+    );
+  },
+);

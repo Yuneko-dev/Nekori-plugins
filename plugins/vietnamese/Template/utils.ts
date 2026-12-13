@@ -12,6 +12,8 @@ export const books = [
   {
     path: '/library/sky',
     title: 'Bầu trời tháng tư',
+    color: '#087770',
+    contentType: ContentType.Novel,
     author: 'An',
     layout: ChapterLayout.Flat,
     genres: ['Đời thường'],
@@ -23,6 +25,8 @@ export const books = [
     path: '/library/sea',
     title: 'Từ biển tới trời',
     author: 'Bình',
+    color: '#306699',
+    contentType: ContentType.Mixed,
     layout: ChapterLayout.Volume,
     genres: ['Phiêu lưu', 'Đời thường'],
     rating: 4,
@@ -32,6 +36,8 @@ export const books = [
   {
     path: '/library/moon',
     title: 'Nhật ký mặt trăng',
+    color: '#994477',
+    contentType: ContentType.Mixed,
     author: 'An',
     layout: ChapterLayout.Paged,
     genres: ['Phiêu lưu'],
@@ -47,10 +53,14 @@ export function findBook(path: string) {
   return book;
 }
 
-export function chapters(book: (typeof books)[number]): Chapter[] {
+export function chapters(
+  book: (typeof books)[number],
+  cover?: string,
+): Chapter[] {
   return book.types.map((contentType, i) => ({
     path: book.path + '/' + (i + 1),
     number: i + 1,
+    ...(cover ? { cover } : {}),
     title: 'Chương ' + (i + 1) + ' · ' + contentType,
     releasedAt: book.date,
     scanlators: ['Nhóm mẫu'],
@@ -60,13 +70,19 @@ export function chapters(book: (typeof books)[number]): Chapter[] {
 }
 
 // Tác phẩm đã lọc phải được phân trang SAU khi lọc, không lọc riêng từng trang.
-export function pageOf(rows: readonly Work[], page: number) {
+export function pageOf(rows: readonly Work[], page: number, cover?: string) {
   const size = 2;
   const start = (page - 1) * size;
   return {
     items: rows
       .slice(start, start + size)
-      .map(({ path, title }) => ({ path, title })),
+      .map(({ path, title, contentType }) => ({
+        path,
+        title,
+        contentType,
+        ...(cover ? { cover } : {}),
+      })),
+    ...(rows.length ? { totalPages: Math.ceil(rows.length / size) } : {}),
     hasNextPage: start + size < rows.length,
   };
 }
@@ -87,6 +103,14 @@ export function filterBooks(query: string, filters: Values) {
   const rows = books.filter(
     book =>
       book.title.toLowerCase().includes(needle) &&
+      (!filters.matchColor ||
+        book.color.toLowerCase() ===
+          String(filters.coverColor).toLowerCase()) &&
+      (!filters.shelfCode ||
+        (filters.shelfCode === 'V3' && book.path === '/library/moon')) &&
+      (!filters.shelfYear ||
+        filters.shelfYear === 'shelf' ||
+        book.date.startsWith(String(filters.shelfYear))) &&
       book.author.toLowerCase().includes(String(author).trim().toLowerCase()) &&
       (!Array.isArray(layouts) ||
         !layouts.length ||
@@ -99,6 +123,13 @@ export function filterBooks(query: string, filters: Values) {
       book.types.length >= Number(count),
   );
   return filters.order === 'new' ? rows.reverse() : rows;
+}
+
+export function httpsUrl(input: string): string {
+  const url = new URL(input);
+  if (url.protocol !== 'https:' || url.username || url.password)
+    throw new Error('Cần URL HTTPS không có thông tin đăng nhập');
+  return url.href;
 }
 
 export function escapeHtml(text: string) {

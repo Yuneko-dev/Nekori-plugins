@@ -5,7 +5,7 @@ import {
   type Values,
 } from '@nekori/api/plugin';
 import { RotateCcw } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +39,7 @@ export function FiltersSheet({
     resolveValues(schema.definitions, values),
   );
   const [resetVersion, setResetVersion] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
   return (
     <Sheet open onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
@@ -48,7 +49,11 @@ export function FiltersSheet({
             Customize your search with these filter options
           </SheetDescription>
         </SheetHeader>
-        <div className="px-4 py-6 space-y-4">
+        <form
+          ref={form}
+          className="py-6 space-y-4"
+          onSubmit={event => event.preventDefault()}
+        >
           {schema.definitions.length ? (
             <InputFields
               key={resetVersion}
@@ -65,9 +70,14 @@ export function FiltersSheet({
               No filters available
             </p>
           )}
-        </div>
+        </form>
         <SheetFooter className="flex-col sm:flex-col gap-2">
-          <Button onClick={() => apply(draft)} className="w-full">
+          <Button
+            onClick={() => {
+              if (form.current?.reportValidity()) apply(draft);
+            }}
+            className="w-full"
+          >
             Apply Filters
           </Button>
           <Button

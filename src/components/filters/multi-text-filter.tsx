@@ -97,6 +97,8 @@ export function MultiTextFilter({
         <Input
           id={filter.key}
           value={draft}
+          pattern={kind === 'filter' ? '\\s*' : undefined}
+          title="Press Enter or + to add this item, or clear the text."
           onChange={e => {
             setDismissed(false);
             setDraft(e.target.value);

@@ -1,5 +1,5 @@
 import FavoriteIcon from '@mui/icons-material/Favorite';
-import LabelIcon from '@mui/icons-material/LabelOutlined';
+import LabelIcon from '@mui/icons-material/Label';
 import type { InputEnvelope } from '@nekori/api';
 import {
   type FilterNode,
@@ -176,6 +176,7 @@ export default function NovelListing({ mode, onNavigateToParseNovel }: Props) {
                 : entry.type
             }
             size="sm"
+            className="max-w-full"
             variant={entry === selected ? 'default' : 'outline'}
             disabled={loading}
             aria-pressed={entry === selected}
@@ -188,7 +189,9 @@ export default function NovelListing({ mode, onNavigateToParseNovel }: Props) {
             {entry.type === HomepageType.Custom ? (
               <>
                 <LabelIcon aria-hidden="true" sx={{ fontSize: 16 }} />
-                {entry.title || entry.value}
+                <span className="truncate" title={entry.title || entry.value}>
+                  {entry.title || entry.value}
+                </span>
               </>
             ) : entry.type === HomepageType.Latest ? (
               <>

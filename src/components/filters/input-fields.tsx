@@ -199,7 +199,7 @@ function Field({
       return (
         <Label className="flex-col items-start gap-2">
           {field.label}
-          {slider && <output>{value}</output>}
+          {slider && <span aria-hidden="true">{value}</span>}
           <NumericInput
             type={slider ? 'range' : 'number'}
             min={field.min}

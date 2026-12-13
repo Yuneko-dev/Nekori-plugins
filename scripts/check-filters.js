@@ -32,7 +32,8 @@ Function(
   'require',
   bundle.outputFiles[0].text,
 )(module, module.exports, createRequire(import.meta.url));
-const { InputFields, addMultiTextValues, listingRequest } = module.exports;
+const { InputFields, addMultiTextValues, listingRequest, visibleGroupOptions } =
+  module.exports;
 const card = { type: HomepageType.Custom, title: 'Current', value: 'raw /#' };
 const active = { author: '', enabled: false, count: 0 };
 assert.deepEqual(listingRequest(card, ''), {
@@ -125,8 +126,6 @@ for (const marker of [
   'Group A',
   '<hr',
   'Slice of Life, Comedy',
-  'Include',
-  'Exclude',
   'type="radio"',
   'type="password"',
   'type="datetime-local"',
@@ -134,6 +133,35 @@ for (const marker of [
   'type="color"',
 ])
   assert.ok(filters.includes(marker), 'Missing control: ' + marker);
+
+// Layout groups remain fieldsets. Checkbox filters open on demand, unlike settings.
+assert.match(filters, /<legend[^>]*>Group A<\/legend>/);
+const groups = definitions[0].children.filter(node =>
+  [T.Checkbox, T.XCheckbox].includes(node.type),
+);
+const closed = render('filter', groups, values);
+assert.match(closed, /aria-expanded="false"[^>]*>Field: checkbox</);
+assert.match(closed, /aria-expanded="false"[^>]*>Field: xcheckbox</);
+assert.doesNotMatch(closed, /Everything|Include|Exclude|type="search"/);
+const inline = render('setting', groups, values);
+assert.doesNotMatch(inline, /aria-expanded=/);
+assert.match(inline, /Everything/);
+assert.match(inline, /Include/);
+assert.match(inline, /Exclude/);
+assert.deepEqual(
+  visibleGroupOptions(options, ['two'], ' oNe '),
+  options.slice(1),
+);
+assert.deepEqual(
+  visibleGroupOptions(options, values.xcheckbox, 'no match'),
+  options.slice(1),
+);
+assert.deepEqual(
+  visibleGroupOptions(options, values.xcheckbox, 'every'),
+  options,
+);
+assert.deepEqual(visibleGroupOptions(options, [], '  '), options);
+assert.deepEqual(visibleGroupOptions(options, [], 'no match'), []);
 
 const settings = [
   field(T.Text, 'visible', { persistence: SettingPersistence.Session }),

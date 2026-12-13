@@ -83,6 +83,7 @@ function Field({
     case InputType.Checkbox:
       return (
         <CheckboxFilter
+          kind={kind}
           filter={field}
           value={fieldValue(field, values)}
           set={change}
@@ -91,6 +92,7 @@ function Field({
     case InputType.XCheckbox:
       return (
         <ExcludableCheckboxFilter
+          kind={kind}
           filter={field}
           value={fieldValue(field, values)}
           set={change}

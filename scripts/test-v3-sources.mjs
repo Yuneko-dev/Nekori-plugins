@@ -113,20 +113,34 @@ test('Hako: genre exclusions, separate Latest, volume and flat modes, domain pin
         '<div id="chapter-content"><p>Text</p><p class="none">Hidden</p></div><div id="chapter-comments">Comment</div>',
     },
   );
-  const selected = { genres: { include: ['1'], exclude: ['2'] } };
+  const { definitions, values } = await plugin.filters();
+  const groups = definitions.filter(field => field.key === 'genres');
+  assert.equal(groups.length, 1);
+  const [genres] = groups;
+  assert.equal(genres.type, 'xcheckbox');
+  assert.equal(genres.label, 'Thể loại');
+  assert.deepEqual(values.genres, { include: [], exclude: [] });
+  assert.deepEqual(
+    genres.options.filter(option => ['1', '2'].includes(option.value)),
+    [
+      { value: '1', label: 'Action' },
+      { value: '2', label: 'Adventure' },
+    ],
+  );
+  const selected = { genres: { include: ['1', '3'], exclude: ['2', '4'] } };
   const { items } = await plugin.search({
     query: 'Book',
     page: 1,
     filters: selected,
   });
   assert.equal(items[0].path, path);
-  assert.equal(requests[0].searchParams.get('selectgenres'), '1');
-  assert.equal(requests[0].searchParams.get('rejectgenres'), '2');
+  assert.equal(requests[0].searchParams.get('selectgenres'), '1,3');
+  assert.equal(requests[0].searchParams.get('rejectgenres'), '2,4');
   assert.equal(requests[0].searchParams.get('title'), 'Book');
   await plugin.search({ query: '', page: 1, filters: selected });
   assert.equal(requests[1].pathname, '/tim-kiem-nang-cao');
   assert.equal(requests[1].searchParams.has('title'), false);
-  assert.equal(requests[1].searchParams.get('rejectgenres'), '2');
+  assert.equal(requests[1].searchParams.get('rejectgenres'), '2,4');
   await plugin.homepageAction({ action: popular, page: 1 });
   assert.equal(requests[2].searchParams.get('sapxep'), 'top');
   await plugin.homepageAction({ action: latest, page: 2 });

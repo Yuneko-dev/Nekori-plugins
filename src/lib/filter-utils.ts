@@ -1,7 +1,9 @@
 import {
+  type Exclusions,
   type HomepageAction,
   type HomepageEntry,
   HomepageType,
+  type Option,
   type Values,
 } from '@nekori/api/plugin';
 
@@ -42,3 +44,20 @@ export const addMultiTextValues = (
   }
   return next;
 };
+
+// Search is local to one option group; keep active choices visible in their original order.
+export function visibleGroupOptions(
+  options: readonly Option[],
+  value: readonly string[] | Exclusions,
+  query: string,
+) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return options;
+  const active =
+    'include' in value ? [...value.include, ...value.exclude] : value;
+  return options.filter(
+    option =>
+      active.includes(option.value) ||
+      option.label.toLowerCase().includes(needle),
+  );
+}

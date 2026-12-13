@@ -1,6 +1,6 @@
 # Nekori V3 · Mẫu thực hành
 
-`Template` (`template.id`) là plugin V3 bình thường trong Electron Dev Client. Các tác phẩm chữ/ảnh và bài thực hành WebView đi kèm chạy ngoại tuyến. Chỉ các tuỳ chọn URL mới cần tài nguyên của bạn.
+`broken_Template` (`template.id`) bị loại khỏi danh mục mặc định. Làm theo [hướng dẫn chạy thử](../../../docs/docs_vi.md#chạy-thử) để chép mẫu thành `Template` trước khi build. Các tác phẩm chữ/ảnh và bài thực hành WebView đi kèm chạy ngoại tuyến. Chỉ các tuỳ chọn URL mới cần tài nguyên của bạn. Xem [mã nguồn](index.ts).
 
 ## Thumbnail và banner
 
@@ -9,11 +9,11 @@ Nhập URL ảnh HTTPS trong tuỳ chọn ảnh bìa để các chương trả `
 cài đặt hiển thị danh sách chương; cần refresh mục lục để nhận ảnh mới.
 Giống Mihon, app lấy tỷ lệ trung vị để các hàng trong danh sách có chiều rộng ảnh thống nhất.
 Details cũng trả `banner` dùng cùng URL để kiểm tra contract, chưa có UI banner.
-Hai field mới cần NekoriAPI đã cập nhật; pin cũ sẽ không giữ chúng.
+URL ảnh bìa chỉ được giữ trong phiên. `coverAspectRatio` là chiều rộng chia chiều cao, không phải số pixel.
 
 ## Phòng thực hành WebView
 
-Tác phẩm **Phòng thực hành WebView** demo API nguồn `@nekori/webview`, độc lập với `webview/index.ts` là JavaScript chạy trong reader:
+Tác phẩm **Phòng thực hành WebView** dùng API nguồn `@nekori/webview` trong [webview-demo.ts](webview-demo.ts), độc lập với [webview/index.ts](webview/index.ts) chạy trong reader:
 
 1. **DOM động và document-start**: `run`, inject trước khi tải, `loadHtml`, `waitFor` và `evaluate` có await. Mong đợi `siteSawEarly: true`, `early.state: loading`, `early.body: false` và nội dung tạo trễ.
 2. **WASM**: compile module nhỏ từ bytes ngay trong WebView, không tải mạng; kết quả phải là `wasm: 42`.
@@ -27,7 +27,7 @@ Khi thử API chưa commit, build NekoriAPI trước rồi chạy **`npm run dev
 ## Mở hoặc cài
 
 - **Electron:** ở gốc `nekori-plugins`, chạy `npm run dev`, chọn **Nekori V3 · Mẫu thực hành**.
-- **Nekori Dev trên điện thoại:** tạo catalogue bằng URL gốc mà điện thoại truy cập được. Đặt biến môi trường USER_CONTENT_BASE rồi chạy npm run build:manifest. Nếu dùng LAN, chỉ phục vụ thư mục chứa các tệp build: .dist/index.min.json, .js/plugins và public/static; không phục vụ cả checkout hoặc .env. Thêm URL đầy đủ /.dist/index.min.json vào kho JS, làm mới và cài Template. Không dùng localhost của điện thoại hay catalogue plugins.min.json của V2. Không cần push.
+- **Nekori trên Android:** làm theo [ví dụ đưa danh mục lên mạng nội bộ](../../../docs/quickstart.md#test-on-android). Đặt `USER_CONTENT_BASE` rồi chạy `npm run build:full`. Chỉ phục vụ hai tệp danh mục, các gói JS hiện tại và tài nguyên đã khai báo. Thêm URL đầy đủ kết thúc bằng `/.dist/index.min.json` vào kho JS, làm mới và cài Template. Không dùng `localhost` của điện thoại. Không cần push.
 - **Quan trọng với tuỳ chọn chỉ trong phiên:** vào **Nguồn**, mở plugin, rồi mở **Cài đặt từ màn hình nguồn đó**. Quay lại cùng nguồn để đọc. Mở Cài đặt riêng từ **Phần mở rộng** rồi thoát sẽ kết thúc phiên đó; mã và URL video không đi theo bạn sang phiên khác.
 
 ## Thử gì và mong đợi gì?
@@ -46,7 +46,7 @@ Khi thử API chưa commit, build NekoriAPI trước rồi chạy **`npm run dev
 
 - **Nhật ký hoạt động:** sau khi đọc một chương chữ hoặc đổi cài đặt, mở lại _Nhật ký mặt trăng_ → chương 3. Kiểm tra địa chỉ nguồn, số lần `Ready`, **tên** cài đặt vừa đổi và thay đổi bộ nhớ; vị trí chương chữ mẫu hết hạn sau 30 giây. Nhật ký không hiển thị mật khẩu/cookie. Chọn địa chỉ **Dự phòng** rồi khởi động lại App để thấy `resolveBaseUrl` đổi địa chỉ, không đổi giữa phiên.
 - **Lưu tuỳ chọn:** màu tiêu đề được giữ qua lần mở lại. Mã và URL video chỉ giữ trong phiên. Tuỳ chọn hướng dẫn chỉ đặt lại khi cập nhật plugin (không phải khi đóng và mở lại app). Để thử cập nhật cần hai bản của cùng `template.id` có số phiên bản tăng dần.
-- **Cookie và mạng:** bật thử cookie, rồi mở chương nhật ký để ghi, đọc lại và xoá đúng cookie mẫu trên `media.example.invalid`; không cần đăng nhập hay kết nối website thật. Có thể nhập URL HTTPS **văn bản thuần** do bạn kiểm soát rồi bật đọc từ mạng; để trống thì đường dẫn `.invalid/sample.txt` không có dữ liệu thật. Nguồn không giới hạn `fetch` thông thường theo `hostPermissions`; quyền chỉ áp dụng cho cookie và origin tường minh. Tuỳ chọn URL ảnh bìa dùng chung cho danh sách, tác phẩm và chương. Không dùng URL chứa bí mật.
+- **Cookie và mạng:** bật thử cookie, rồi mở chương nhật ký để ghi, đọc lại và xoá đúng cookie mẫu trên `media.example.invalid`; không cần đăng nhập hay kết nối website thật. Có thể nhập URL HTTPS **văn bản thuần** do bạn kiểm soát rồi bật đọc từ mạng; để trống thì đường dẫn `.invalid/sample.txt` không có dữ liệu thật. `hostPermissions` không giới hạn `fetch` thông thường. Electron hiện tắt kiểm tra quyền tuỳ chọn đối với cookie và origin tường minh. Không dùng URL chứa bí mật.
 - **Script đầu tài liệu:** bật **Thử document-start**, mở mới một chương chữ và bấm **Ghi chú**. Trên WebView hỗ trợ sẽ thấy dòng “Đã chạy mã đầu tài liệu.” Script không chạy lại khi nối chương trong cùng tài liệu. Dùng một chương chưa lưu cache khi đối chiếu giữa tắt/bật; có thể mở chương 2 bằng mã V3.
 
-Mẫu build **JavaScript**. HBC và adapter V1/V2 không phải bài demo của plugin V3 này. Điểm tác phẩm có trong kết quả API; việc hiển thị/lưu điểm và phát video thật phụ thuộc ứng dụng hoặc thiết bị. Khi phát hành, bạn có thể tự đổi tên thư mục thành `broken_Template` để loại khỏi catalogue.
+Mẫu build **JavaScript**. Điểm tác phẩm có trong kết quả API; việc hiển thị/lưu điểm và phát video thật phụ thuộc ứng dụng hoặc thiết bị. Trước khi phát hành, chuyển bản sao `Template` ra ngoài `plugins/`, giữ nguyên `broken_Template` rồi build lại.

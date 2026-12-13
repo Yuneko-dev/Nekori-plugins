@@ -1,48 +1,28 @@
 # Nekori Plugins
 
-This repository contains plugins for [Nekori](https://github.com/Yuneko-dev/Nekori), built upon the [LNReader plugins](https://github.com/lnreader/lnreader-plugins) ecosystem and extended with Nekori's dedicated `@nekori` API.
+This [LNReader plugins](https://github.com/lnreader/lnreader-plugins) fork builds
+**V3 JavaScript sources** for [Nekori on Android](https://github.com/Yuneko-dev/Nekori).
+Sources can return novel, image, mixed or video chapters. The Electron playground
+and checker load the compiled plugins through [NekoriAPI](https://github.com/Yuneko-dev/NekoriAPI).
 
-Although novels remain the primary focus, plugins can also provide images, videos, mixed media, and other WebView-renderable content.
+- [Quick start: run Template, write a complete offline plugin, test on Android](docs/quickstart.md)
+- [Authoring reference](docs/docs.md) · [Tài liệu tiếng Việt](docs/docs_vi.md)
+- [Template exercises](plugins/vietnamese/broken_Template/README.md) · [Hako](plugins/vietnamese/LNHako/index.ts) · [M3U](plugins/multi/M3UPlayer/index.ts)
+- Setup for [Dailymotion](plugins/multi/Dailymotion/README.md), [OneDrive](plugins/multi/OneDrive/README.md) and [YouTube](plugins/multi/YouTube/README.md)
 
-> [!WARNING]
-> I highly recommend using this plugin collection with my modified version of Nekori. Most of the plugins here are not compatible with the original LNReader or other apps that support JS plugins (such as Tsundoku, IReader, Kototoro, etc.), as these plugins rely heavily on modern JavaScript libraries.
+Use a V3-capable host. The V3 release target is `nekori/v3/.dist/index.min.json`
+on the raw repository host; publication is gated. The older `nekori/v1.0.0`
+feed is separate. Neither the package version nor the legacy class declarations
+select a V3 runtime. This build does not generate V1/V2 or vanilla LNReader plugins.
 
-> [!WARNING]
-> Plugins are built for ES2020 and Nekori on React Native 0.86+. They are not compatible with older LNReader releases, including LNReader-eXtended v2.0.3.
+## Development
 
-
-<p>
-<img alt="Total number of available plugins" src="https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v1.0.0/total.svg">
-<img alt="Open plugin requests" src="https://img.shields.io/github/issues/Yuneko-dev/Nekori-plugins/Plugin%20Request?color=success&label=plugin%20requests">
-<img alt="Open bug reports" src="https://img.shields.io/github/issues/Yuneko-dev/Nekori-plugins/Bug?color=red&label=bugs">
-</p>
-
-### Plugin versions
-
-Existing V2 users keep the published `nekori/v1.0.0` repository. This local
-`refactor` branch builds **only authored V3 JavaScript** for the future
-`nekori/v3/.dist/index.min.json` catalogue. It does not publish or replace V2.
-Use `definePlugin` and the types from `@nekori/api/plugin`; see
-[the M3U source](plugins/multi/M3UPlayer/index.ts) and
-[Hako](plugins/vietnamese/LNHako/index.ts) and
-[the V3 template](plugins/vietnamese/broken_Template/index.ts). The template is
-excluded from the catalogue. To try it in Electron, rename it to `Template`
-and rebuild; restore `broken_Template` before publishing.
-Legacy authoring files are not V3 examples.
-
-Declare filter fields with `getFilters`. The Search button and the filter sheet
-both invoke `search`: plain keyword search receives an empty filter map; applying
-the sheet receives normalized values and may have an empty query. Keep
-`HomepageAction` for Popular, Latest and custom cards, not for filter submission.
-
-### Development
-
-Use Node.js 24 and Git. The two SHA pins live in `package.json` under
-`nekoriRevisions`. The API is a pnpm subpackage, so npm links its built
-sibling checkout. The reader is packed from the other pin and verified
-against the SHA-512 in `package-lock.json`. CI follows the same steps.
-
-From a fresh checkout with no existing sibling directories:
+Use Node.js 24, npm, Git, Corepack and a graphical desktop for Electron. Run the
+following in Bash from this checkout, with **new** sibling directories. Both
+repositories and the exact commits in [package.json](package.json) under
+`nekoriRevisions` must be accessible. If a commit is unavailable, obtain that
+revision from the maintainer before continuing. For existing checkouts, save
+your work first and omit the clones.
 
 ```bash
 git clone https://github.com/Yuneko-dev/NekoriAPI.git ../NekoriAPI
@@ -53,190 +33,116 @@ corepack enable
 (cd ../NekoriAPI && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
 (cd ../NekoriReader && npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts)
 npm ci
+npm run check:pins
 npm run dev
 ```
 
-If the sibling repositories already exist, preserve your edits first, skip
-the clone commands, and check out the specified revisions. `npm run check:pins`
-checks the installed packages before a full build or dev startup. To upgrade,
-change the relevant pin, rebuild the pinned dependency, and update the lockfile.
+For the offline exercises, first [enable Template](docs/quickstart.md#try-the-built-in-source),
+then select **Nekori V3 · Mẫu thực hành** (`template.id`). Search for `trời`
+and open **Bầu trời tháng tư**, chapter 1. Restart the dev
+command after changing a plugin or asset. The Vite renderer needs Electron;
+there is no standalone browser playground.
 
-The Electron playground and the command-line checker load the compiled files in
-`.js/plugins/<language>/*.js` through `@nekori/api`. Neither imports the authoring
-TypeScript nor accepts a legacy plugin via an adapter. Treat this as a **trusted
-local development environment**, not a sandbox for arbitrary downloaded scripts.
-Like the app, the developer host currently keeps optional host-permission controls off.
-Cookie and explicit chapter origins are not checked against `hostPermissions`;
-URL/cookie validity and source lifetime checks still apply. General fetch and Chromium
-networking are not sandboxed by this list. A source's resolved base stays fixed
-until it is reloaded. Selecting another plugin ends the current settings session.
-A changed JS artifact clears until-update settings.
+**If setup fails:** npm links `../NekoriAPI/packages/api` and installs the
+tarball packed in `../NekoriReader`. [The pin check](scripts/check-nekori-pins.js)
+checks Git revisions and tracked edits, the API link and SDK fingerprint, the
+tarball's lockfile integrity and installed reader files. Rebuild/repack the
+pinned dependencies before repeating `npm ci`. For local API development only,
+rebuild the edited API and use `npm run dev:local-api`; this skips the API Git
+check only. CI uses [setup-v3](.github/actions/setup-v3/action.yml) with
+`npm ci --ignore-scripts` in this repo, so it skips Electron's postinstall.
 
-Chapter `injectDocumentStartJavaScript` runs synchronously from the preview preload
-in the main world, before HTML scripts, for the owning top-level document only.
-It is separate from the plugin's `customJS` asset. Script-only chapters can also
-open Preview. Reloading the same document runs the script again; another chapter,
-iframe or unrelated navigation does not inherit it. The existing `origin` support
-still supplies a data-document base URL, not full Android security-origin parity.
+## Build and verify
 
 ```bash
-npm run build:dev              # converted sources and their assets during migration
-npm run build:reader           # bundle @nekori/reader with the Electron transport
-npm run build:prepare          # strict plugin and asset build
-npm run build:full             # strict build plus V3 catalogue
-npm run type-check             # client, plugin sources, webviews, Electron main
-node scripts/check-filters.js  # SSR fixtures for V3 filter and setting controls
-npm run test:checks            # offline regressions including the Electron M3U and preview checks
-npm run test:preview           # real Electron document-start timing and document ownership
+npm run lint
+npm run format:check
+npm run type-check
+node --test scripts/test-v3-release.mjs
+npm run build:full
+npm run test:build
+node --test scripts/test-v3-sources*.mjs
 ```
 
-During migration, `dev`, `build:dev`, `check:plugins` and `test:checks` opt into
-`NEKORI_DEV_SUBSET=1`. A strict full build must fail while any active source
-(of the original 67) remains unconverted. Rebuild after changing plugin code or
-assets. Declare filenames via `assets.icon`, `assets.customCSS` and `assets.customJS`;
-keep icons with the source and CSS/JS under its `webview` folder. The build
-expands asset paths under `public/static/src/<plugin.id>/`. Reader files are
-generated under `public/static/reader-v3/`, not copied from the App checkout.
-The reader owns custom script execution. Document-start injection is a separate
-capability and unsupported requests fail explicitly in this Electron host.
+`type-check` runs app, plugin, webview and Electron TypeScript separately
+from the build. `npm run lint:electron` checks Electron separately. The release
+fixture builds its own temporary sources; the source tests need the built JS.
+For local integration checks with Electron installed, run `npm run test:checks`
+(includes `test:preview`) and `npm run test:webview` (source WebView).
 
-Publishing still requires `NEKORI_V3_RELEASE_ENABLED=true` on a canonical master push. Do not enable it
-for a partial migration.
+| Command (`npm run …`) | Result |
+| --- | --- |
+| `build:prepare` | Check pins, build the reader client, clean/regenerate multisrc, then build plugins and assets. |
+| `build:plugins` | Bundle active sources to `.js/plugins/<language>/<folder>.js` and write `.js/entries.json` for Electron. |
+| `build:assets` or `build:webviews` | Read existing bundles; copy icons/CSS and bundle reader JS into `public/static/`. |
+| `build:manifest` | Read existing bundles; write `.dist/index.json` and `.dist/index.min.json`. |
+| `build:full` | Run `build:prepare` then `build:manifest`. |
+| `test:build` | Check discovery, catalogue, dev index, asset paths and output files against the build. |
 
-### Automated plugin checks
+`build:dev`, `dev`, `check:plugins` and `test:checks` select `NEKORI_DEV_SUBSET=1`.
+This permits skipping entries missing the external V3 SDK import. It does not
+adapt legacy code. Run the strict build with development overrides unset before
+release. A passing dev check alone does not establish catalogue completeness.
 
-`npm run check:sites` probes each unique `plugin.baseUrl` from local compiled
-metadata with bounded GET requests and writes `broken-sites-report.json`.
-Checks use the Electron/Chromium request path with secure Cloudflare DoH and
-opportunistic ECH enabled by default when the server publishes the required
-HTTPS/SVCB records. Use `--dns-mode secure|automatic|off`, `--doh HTTPS_URL`,
-or `--no-ech` to tune network behavior. `--no-ech` disables Chromium's
-`UseDnsHttpsSvcb` HTTPS/SVCB discovery and its ECH hints; it does not disable
-DoH itself. A live Chromium 150 check negotiated TLS 1.3 with encrypted SNI
-by default and plaintext SNI with `--no-ech`, alongside
-`--plugin ID`, `--url URL`, `--timeout MS`, `--attempts N`, `--concurrency N`,
-and `--output FILE`. Reports retain the input URL, final URL, every redirect
-hop, and host transitions; checks report the endpoint reached and never edit
-plugin site metadata. Site statuses are `accessible`, `blocked`, `http_error`,
-`network_error`, `timeout`, and `invalid_url`. A blocked site exits 0 because it
-responded but content access could not be verified; other non-healthy statuses
-exit 1.
+## Debug a plugin
 
-`npm run check:plugins` runs real plugin methods in hidden Electron windows,
-using a fresh profile per run and separate settings namespaces per plugin.
-Plugins in one run share the temporary cookie session and the same Chromium
-DNS/ECH options (`--dns-mode secure|automatic|off`, `--doh HTTPS_URL`, and
-`--no-ech`). It accepts repeated `--plugin ID`, `--query TEXT`, `--novel
-PATH`, `--chapter PATH`, `--config FILE`, `--timeout MS`, `--output FILE`, and
-`--list`. For a reproducible single call, select one plugin and use
-`--method NAME` with `--args JSON` or `--args-file FILE`; the report uses
-`mode: "single_method"` and includes bounded, redacted argument/result
-previews, request timing, and a sanitized stack. `--debug` enables verbose
-diagnostics for the smoke run. `--inspect` is available only with one plugin
-and method: it opens visible DevTools, pauses before invocation, and keeps the
-window until it is closed.
+The `template.id` examples below require the [local copy](docs/quickstart.md#try-the-built-in-source).
 
-For Windows, an args file avoids shell quoting issues:
+```bash
+npm run check:plugins -- --list
+npm run check:plugins -- --plugin template.id --method homepage --args '[]'
+npm run check:plugins -- --plugin template.id --query 'trời' --novel /library/sky --chapter /library/sky/1
+```
+
+The checker runs real methods in Electron with a fresh profile per run. Sources
+have separate settings but share the run's temporary cookie session. Use only
+trusted code. For a [single chapter call](docs/quickstart.md#try-the-built-in-source),
+`--args-file` avoids shell quoting. `--debug` adds diagnostics; `--inspect`
+needs one plugin and method, opens DevTools and waits for you to close it.
+For repeatable runs pass `--config FILE` and select `--plugin template.id`:
 
 ```json
-[{"path":"/novel/example"}]
+{
+  "template.id": {
+    "settings": {"code": "V3"},
+    "query": "trời",
+    "novel": "/library/sky",
+    "chapter": "/library/sky/2"
+  }
+}
 ```
 
-```powershell
-npm run check:plugins -- --plugin example --method details --args-file .\args.json --inspect
-```
+`--plugin` may be repeated for smoke checks. Use `--timeout MS` and `--output FILE`
+to bound and save a run. Required skipped calls, empty results, checkpoints,
+timeouts and failures can fail the run. Review diagnostics before sharing.
+Unattended checks cannot complete interactive prompts. Use the
+[device test](docs/quickstart.md#test-on-android) to verify installation,
+Hermes behavior, cookies, WebView and playback.
 
-JSON config is keyed by plugin ID:
-`{"plugin.id":{"settings":{},"query":"...","novel":"...","chapter":"..."}}`.
-Checks sample methods and validate returned entities; they do not prove full
-Hermes/device compatibility or complete catalog correctness. Required empty or
-skipped methods fail; optional methods may be skipped. CAPTCHA and interactive
-challenges are not solved in unattended runs. A fully passed run exits 0; any
-failed, empty, blocked, timeout, network, or required-skipped result exits 1.
+`npm run check:sites` builds plugin JS then probes unique static `baseUrl` values
+with bounded GET requests in Chromium. It writes `broken-sites-report.json` by
+default and records redirects without editing plugin metadata. `accessible` and
+`blocked` exit successfully (a response does not establish usable content);
+`http_error`, `network_error`, `timeout` and `invalid_url` fail. Template uses
+`.invalid` by design. Use `--plugin ID` or `--url URL`, `--attempts N`,
+`--concurrency N`, `--timeout MS` and `--output FILE` after `--` to narrow a run.
+Both checkers support `--dns-mode secure|automatic|off`, `--doh HTTPS_URL` and
+`--no-ech`; the last disables Chromium HTTPS/SVCB discovery, not DoH.
 
-Plugins are tested in the Electron playground only — the browser/localhost mode
-has been removed. Plugin requests need to bypass CORS, keep persistent cookies
-and solve Cloudflare in a real WebView, none of which a plain browser can do.
+## Releases
 
-For a final check on the real app, `npm run serve:dev` serves the built manifest
-over your LAN (see `.env.template`), then add
-`http://<your-lan-ip>:3000/.dist/index.min.json` under **Settings →
-Repositories** in Nekori.
+[Publish Plugins](.github/workflows/publish-plugins.yml) builds on PRs targeting
+`master` or `refactor`, manual dispatch and matching `master` pushes. It runs the
+release fixture, strict build, asset checks and source fixtures. It stages the
+indexes, current JS bundles and referenced assets only. Local `publish:plugins`
+and `publish:plugins:windows` scripts also **stage locally**. Only a qualifying
+push to `master` in `Yuneko-dev/Nekori-plugins` with repository variable
+`NEKORI_V3_RELEASE_ENABLED=true` can publish via the workflow, fast-forwarding
+`nekori/v3`. Raising a plugin's version signals updates to clients; the index
+is a complete snapshot, with no incremental version filter.
 
-### Historical documentation (V1/V2)
+## License and attribution
 
-- **[Plugin Development](./docs/docs.md)** — API reference (English)
-- **[Tài liệu phát triển plugin](./docs/docs_vi.md)** — API reference (Tiếng Việt)
-- **[Komga Plugin](./docs/komga-plugin.md)** — self-hosted server integration
-
-> [!NOTE]
-> `docs/docs.md` and `docs/docs_vi.md` were generated by AI from the repository
-> source.
-
----
-
-<details>
-
-<summary><b>Original Readme & Disclaimer</b></summary>
-
-# LNReader Plugins
-
-<p>
-<img alt="Total number of available plugins" src="https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/total.svg">
-<img alt="Open plugin requests" src="https://img.shields.io/github/issues/lnreader/lnreader-plugins/Plugin%20Request?color=success&label=plugin%20requests">
-<img alt="Open bug reports" src="https://img.shields.io/github/issues/lnreader/lnreader-plugins/Bug?color=red&label=bugs">
-</p>
-
-Community-driven plugin repository for [LNReader](https://github.com/LNReader/lnreader). This repository hosts plugins and manages related issues and requests.
-
-## Quick Start
-
-**Prerequisites:** Node.js >= 20 
-
-```bash
-npm install
-npm run dev:start
-```
-
-## Documentation
-
-- **[Quick Start Guide](./docs/quickstart.md)** - Create your first plugin
-- **[Plugin Development](./docs/docs.md)** - Complete API reference
-- **[Testing Guide](./docs/website-tutorial.md)** - Test plugins using the web interface
-- **[Komga Plugin](./docs/komga-plugin.md)** - Self-hosted server integration
-
-## Testing Methods
-
-### Web Interface
-
-```bash
-npm run dev:start
-```
-
-Open [localhost:3000](http://localhost:3000) to test plugins interactively. See the [testing guide](./docs/website-tutorial.md) for details.
-
-### Mobile App
-
-**From GitHub (Automated):**
-
-Push your changes to the `master` branch. The [GitHub Action](./.github/workflows/publish-plugins.yml) automatically builds and publishes plugins to the `plugins` branch.
-
-Add your repository URL to the app:
-
-```
-https://raw.githubusercontent.com/<username>/<repo>/plugins/<tag>/.dist/index.min.json
-```
-
-**From Localhost:**
-
-```bash
-npm run serve:dev
-```
-
-Add `http://10.0.2.2/.dist/index.min.json` (Android emulator) to the app. Requires `.env` configuration (see `.env.template`).
-
-## Disclaimer
-
-The developers are not affiliated with any content providers. If you are a non-aggregator website owner, you may request plugin removal via [Discord](https://discord.gg/QdcWN4MD63) or by [creating an issue](https://github.com/LNReader/lnreader-plugins/issues/new). Removed sites are added to the [blacklist](BLACKLIST.json).
-
-</details>
+[MIT](LICENSE). The developers are not affiliated with content providers.
+For plugin issues or removal requests, [open an issue](https://github.com/Yuneko-dev/Nekori-plugins/issues).
+See also the inherited [blacklist](BLACKLIST.json) and [historical Komga note](docs/komga-plugin.md).

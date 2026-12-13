@@ -8,7 +8,6 @@ import {
   type Exclusions,
   HomepageType,
   InputType,
-  type InputValue,
   NekoriEvents,
   type Work,
   WorkStatus,

@@ -78,20 +78,25 @@ await assert.rejects(
 const first = await host.open(entry, code);
 assert.equal(first.assets.icon, entry.assets.icon);
 const search = query => first.search({ query, page: 1 });
-await assert.rejects(search('https://bad.test/'));
+// Android and the developer host currently keep host-permission controls off.
+await search('https://bad.test/');
+assert.equal(
+  (await first.chapter({ path: 'https://bad.test', work: 'work' })).origin,
+  'https://bad.test',
+);
+// Invalid cookie scope still fails independently of hostPermissions.
 await assert.rejects(search('write'));
-await assert.rejects(first.chapter({ path: 'https://bad.test', work: 'work' }));
-assert.equal(requests.length, 0);
+assert.equal(requests.length, 1);
 await search('https://example.org/');
 await search('https://b.example.org/');
 await search('allowed');
 await search('fetch');
 assert.deepEqual(
   requests.map(([name]) => name),
-  ['cookie:get', 'cookie:get', 'cookie:set', 'fetch:request'],
+  ['cookie:get', 'cookie:get', 'cookie:get', 'cookie:set', 'fetch:request'],
 );
-assert.equal(requests[2][1].name, 'test');
-assert.equal(requests[3][1], 'https://elsewhere.test/x');
+assert.equal(requests[3][1].name, 'test');
+assert.equal(requests[4][1], 'https://elsewhere.test/x');
 for (const [storageKey, value] of [
   ['session', 'temporary'],
   ['edition', 'accepted'],
@@ -105,10 +110,9 @@ await assert.rejects(first.homepage());
 assert.equal(reloaded.baseUrl, 'https://c.example.org');
 assert.equal((await reloaded.settings()).values.session, '');
 assert.equal((await reloaded.settings()).values.edition, 'accepted');
-await assert.rejects(
-  reloaded.search({ query: 'https://b.example.org/', page: 1 }),
-);
+await reloaded.search({ query: 'https://b.example.org/', page: 1 });
 await host.close();
+await assert.rejects(reloaded.search({ query: 'https://bad.test/', page: 1 }));
 const cold = createDevHost(store);
 const updated = await cold.open(entry, code + '\n// changed artifact');
 assert.equal((await updated.settings()).values.edition, '');

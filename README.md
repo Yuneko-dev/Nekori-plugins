@@ -65,8 +65,10 @@ The Electron playground and the command-line checker load the compiled files in
 `.js/plugins/<language>/*.js` through `@nekori/api`. Neither imports the authoring
 TypeScript nor accepts a legacy plugin via an adapter. Treat this as a **trusted
 local development environment**, not a sandbox for arbitrary downloaded scripts.
-Cookie and explicit chapter origins follow SDK host permissions; ordinary network
-fetches are not restricted by that list. A source's resolved base stays fixed
+Like the app, the developer host currently keeps optional host-permission controls off.
+Cookie and explicit chapter origins are not checked against `hostPermissions`;
+URL/cookie validity and source lifetime checks still apply. General fetch and Chromium
+networking are not sandboxed by this list. A source's resolved base stays fixed
 until it is reloaded. Selecting another plugin ends the current settings session.
 A changed JS artifact clears until-update settings.
 

@@ -6,26 +6,26 @@ import process from 'node:process';
 
 const { nekoriRevisions } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const [directory, expected] of [
-  ['../NekoriAPI', nekoriRevisions.api],
-  ['../NekoriReader', nekoriRevisions.reader],
+  ['.nekori/api', nekoriRevisions.api],
+  ['.nekori/reader', nekoriRevisions.reader],
 ]) {
-  if (directory === '../NekoriAPI' && process.env.NEKORI_LOCAL_API === '1') {
+  if (directory === '.nekori/api' && process.env.NEKORI_LOCAL_API === '1') {
+    if (process.env.NEKORI_DEV_SUBSET !== '1' || process.env.CI)
+      throw new Error('Local API edits are only supported by dev:local-api.');
     console.warn(
       'Using explicitly selected local NekoriAPI edits; release pin is unchanged.',
     );
     continue;
   }
   if (!existsSync(resolve(directory, '.git')))
-    throw new Error(
-      'Missing ' + directory + '. Follow the setup steps in README.md.',
-    );
+    throw new Error('Missing ' + directory + '. Run npm run setup.');
   const git = (...args) =>
     execFileSync('git', ['-C', directory, ...args], {
       encoding: 'utf8',
     }).trim();
   if (
     git('rev-parse', 'HEAD') !== expected ||
-    git('status', '--porcelain', '--untracked-files=no')
+    git('status', '--porcelain', '--untracked-files=normal')
   )
     throw new Error(
       'Save any edits in ' +
@@ -40,9 +40,9 @@ const api = 'node_modules/@nekori/api';
 const identity = 'react-native/core-identity';
 if (
   !existsSync(resolve(api, 'dist', identity + '.js')) ||
-  realpathSync(api) !== realpathSync('../NekoriAPI/packages/api')
+  realpathSync(api) !== realpathSync('.nekori/api/packages/api')
 )
-  throw new Error('Build the pinned NekoriAPI and run npm ci (see README.md).');
+  throw new Error('Run npm run setup to install the pinned NekoriAPI.');
 const { runtimeIdentity } = await import(
   '../node_modules/@nekori/api/dist/react-native/core-identity.js'
 );
@@ -51,9 +51,7 @@ if (
     runtimeIdentity.sdkFingerprint,
   )
 )
-  throw new Error(
-    'Rebuild NekoriAPI at the pinned revision with pnpm run build.',
-  );
+  throw new Error('Rebuild NekoriAPI with npm run setup:api.');
 
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
 const reader = lock.packages['node_modules/@nekori/reader'];
@@ -64,7 +62,7 @@ if (
     createHash('sha512').update(readFileSync(tar)).digest('base64') !==
     reader.integrity
 )
-  throw new Error('Rebuild and pack the pinned NekoriReader (see README.md).');
+  throw new Error('Run npm run setup to repack the pinned NekoriReader.');
 
 // Compare the actual files used by build-reader-client.js, not npm's hidden cache.
 for (const file of [
@@ -73,7 +71,7 @@ for (const file of [
   'vendor/hls.min.js',
   'vendor/videojs.min.js',
 ]) {
-  const built = resolve('../NekoriReader/dist', file);
+  const built = resolve('.nekori/reader/dist', file);
   const installed = resolve('node_modules/@nekori/reader/dist', file);
   if (
     !existsSync(built) ||
@@ -81,6 +79,6 @@ for (const file of [
     !readFileSync(installed).equals(readFileSync(built))
   )
     throw new Error(
-      'Rebuild and pack NekoriReader, then run npm ci (see README.md).',
+      'Run npm run setup to rebuild and install the pinned NekoriReader.',
     );
 }

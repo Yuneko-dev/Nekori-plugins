@@ -8,13 +8,13 @@ unless explicitly asked. Keep private settings and generated files out of patche
 
 ## Workspace
 
-Use Node 24. Follow [setup-v3](.github/actions/setup-v3/action.yml) for the pinned
-sibling checkouts in `package.json` → `nekoriRevisions`. npm links the built
-NekoriAPI package and installs a packed NekoriReader tarball. Use normal `npm ci`
-locally for Electron; CI skips install scripts. `npm run check:pins` verifies
+Use Node 24, Git, npm and Corepack. `npm run setup` fetches the revisions in
+`package.json` → `nekoriRevisions` into `.nekori/`, builds and links the API,
+packs the reader and installs Electron. [CI](.github/actions/setup-v3/action.yml)
+uses `npm run setup:ci` to skip install scripts. `npm run check:pins` verifies
 the Git revisions, tracked edits, installed API link and fingerprint, reader
 integrity and selected output bytes. Save edits before changing any checkout.
-`npm run dev:local-api` allows intentionally edited, rebuilt API sources during
+After editing `.nekori/api`, use `npm run setup:api` and `npm run dev:local-api` for
 local development only. Do not weaken the release pin checks.
 
 ## Source and runtime

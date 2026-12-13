@@ -22,7 +22,7 @@ Tác phẩm **Phòng thực hành WebView** dùng API nguồn `@nekori/webview` 
 
 Các chương này đặt `noCache` và `noPrefetch`. Script là thân hàm JavaScript, nhận JSON qua `args`; không dùng `fn.toString()` trên Hermes.
 
-Khi thử API chưa commit, build NekoriAPI trước rồi chạy **`npm run dev:local-api`**. Lệnh này cho phép dùng workspace API đã sửa; `npm run dev` bình thường và CI vẫn kiểm tra pin Git.
+Khi thử API chưa commit, sửa mã trong `.nekori/api`, chạy `npm run setup:api` rồi **`npm run dev:local-api`**. Lệnh này cho phép dùng workspace API đã sửa; `npm run dev` bình thường và CI vẫn kiểm tra pin Git.
 
 ## Mở hoặc cài
 

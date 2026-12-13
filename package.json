@@ -9,6 +9,12 @@
     "reader": "90dde314ed55d6aedda8e89fd9dfad62802b3cf0"
   },
   "scripts": {
+    "setup": "npm run setup:deps && npm ci && npm run setup:link",
+    "setup:ci": "npm run setup:deps && npm ci --ignore-scripts && npm run setup:link",
+    "setup:link": "node scripts/link-nekori-api.js && npm run check:pins",
+    "setup:deps": "node scripts/prepare-nekori.js && npm run setup:api && npm run setup:reader",
+    "setup:api": "cd .nekori/api && corepack pnpm install --frozen-lockfile --ignore-scripts && corepack pnpm --filter @nekori/api run build",
+    "setup:reader": "cd .nekori/reader && npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts",
     "dev:local-api": "node scripts/local-api-dev.js",
     "test:webview": "node scripts/check-webview.js",
     "clean:multisrc": "node scripts/clean-multisrc.js",
@@ -55,7 +61,6 @@
   "dependencies": {
     "@fontsource/geist-mono": "^5.2.7",
     "@fontsource/geist-sans": "^5.2.5",
-    "@nekori/api": "file:../NekoriAPI/packages/api",
     "@radix-ui/react-checkbox": "^1.3.3",
     "@radix-ui/react-dialog": "^1.1.5",
     "@radix-ui/react-label": "^2.1.7",
@@ -85,7 +90,7 @@
     "@fontsource/roboto": "^5.1.0",
     "@mui/icons-material": "^6.1.9",
     "@mui/material": "^6.1.9",
-    "@nekori/reader": "file:../NekoriReader/nekori-reader-0.1.0.tgz",
+    "@nekori/reader": "file:.nekori/reader/nekori-reader-0.1.0.tgz",
     "@reduxjs/toolkit": "^2.4.0",
     "@types/eslint__js": "^8.42.3",
     "@types/eslint-config-prettier": "^6.11.3",

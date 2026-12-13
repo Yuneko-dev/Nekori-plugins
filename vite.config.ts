@@ -13,7 +13,7 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [tailwindcss(), nodePolyfills(), react({ devTarget: 'es2020' })],
   resolve: {
-    // The SDK is a sibling file: dependency. Its imports also use the renderer's shims.
+    // The linked SDK's imports also use the renderer's shims.
     dedupe: ['vite-plugin-node-polyfills'],
     alias: {
       '@': path.resolve(dirname, './src'),

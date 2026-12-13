@@ -142,6 +142,7 @@ export default tseslint.config(
   {
     ignores: [
       '.js',
+      '.nekori',
       'public/static',
       'docs',
       'extra',

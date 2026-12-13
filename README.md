@@ -17,25 +17,23 @@ select a V3 runtime. This build does not generate V1/V2 or vanilla LNReader plug
 
 ## Development
 
-Use Node.js 24, npm, Git, Corepack and a graphical desktop for Electron. Run the
-following in Bash from this checkout, with **new** sibling directories. Both
-repositories and the exact commits in [package.json](package.json) under
-`nekoriRevisions` must be accessible. If a commit is unavailable, obtain that
-revision from the maintainer before continuing. For existing checkouts, save
-your work first and omit the clones.
+Use Node.js 24, npm, Git and Corepack. From this repository root in PowerShell
+or Bash, run:
 
 ```bash
-git clone https://github.com/Yuneko-dev/NekoriAPI.git ../NekoriAPI
-git clone https://github.com/Yuneko-dev/NekoriReader.git ../NekoriReader
-git -C ../NekoriAPI checkout --detach "$(node -p "require('./package.json').nekoriRevisions.api")"
-git -C ../NekoriReader checkout --detach "$(node -p "require('./package.json').nekoriRevisions.reader")"
-corepack enable
-(cd ../NekoriAPI && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
-(cd ../NekoriReader && npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts)
-npm ci
-npm run check:pins
-npm run dev
+npm run setup
+npm run build
 ```
+
+`setup` fetches the NekoriAPI and NekoriReader GitHub commits pinned under
+`nekoriRevisions` in [package.json](package.json) into the ignored `.nekori/`
+directory. It builds the API with Corepack's pnpm, packs the reader, runs
+`npm ci`, links the SDK and verifies both dependencies. Rerun setup after a
+pin or lockfile change. A bare `npm ci` removes the SDK link. For a headless
+build, use `npm run setup:ci` instead of `npm run setup`, as in
+[CI](.github/actions/setup-v3/action.yml); this skips Electron's postinstall.
+
+Run `npm run dev` on a graphical desktop to open Electron.
 
 For the offline exercises, first [enable Template](docs/quickstart.md#try-the-built-in-source),
 then select **Nekori V3 · Mẫu thực hành** (`template.id`). Search for `trời`
@@ -43,14 +41,11 @@ and open **Bầu trời tháng tư**, chapter 1. Restart the dev
 command after changing a plugin or asset. The Vite renderer needs Electron;
 there is no standalone browser playground.
 
-**If setup fails:** npm links `../NekoriAPI/packages/api` and installs the
-tarball packed in `../NekoriReader`. [The pin check](scripts/check-nekori-pins.js)
-checks Git revisions and tracked edits, the API link and SDK fingerprint, the
-tarball's lockfile integrity and installed reader files. Rebuild/repack the
-pinned dependencies before repeating `npm ci`. For local API development only,
-rebuild the edited API and use `npm run dev:local-api`; this skips the API Git
-check only. CI uses [setup-v3](.github/actions/setup-v3/action.yml) with
-`npm ci --ignore-scripts` in this repo, so it skips Electron's postinstall.
+`npm run check:pins` checks Git revisions and tracked edits, the API link and
+SDK fingerprint, the reader tarball's lockfile integrity and installed files.
+For local SDK development, edit `.nekori/api`, run `npm run setup:api`, then
+`npm run dev:local-api` to skip only the API Git check. Save edits outside
+this ignored directory before returning to the pinned sources and rerunning setup.
 
 ## Build and verify
 

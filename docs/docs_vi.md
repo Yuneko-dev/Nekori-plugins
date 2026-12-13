@@ -6,11 +6,13 @@
 
 ## Chạy thử
 
-Dùng Node.js 24, Git, Corepack và npm. Đặt hai kho `NekoriAPI` và `NekoriReader`
-cạnh kho này, dùng đúng hai commit `nekoriRevisions` trong [package.json](../package.json).
-Làm theo các lệnh trong README để build API bằng pnpm, build và đóng gói reader
-bằng npm, rồi chạy `npm ci` ở thư mục gốc của kho plugin. Nếu thiếu commit,
-hãy lấy đúng bản từ người duy trì. Chỉ cài npm trong kho này là chưa đủ.
+Dùng Node.js 24, Git, Corepack và npm. Chỉ cần clone kho plugin và chạy
+`npm run setup` ở thư mục gốc. Lệnh này tự tải NekoriAPI và NekoriReader từ
+GitHub theo hai commit `nekoriRevisions` trong [package.json](../package.json),
+build trong `.nekori/` rồi cài và kiểm tra các gói. Chạy lại khi đổi commit
+phụ thuộc hoặc lockfile. Dùng `npm run build` để tạo danh mục V3. Nếu chỉ
+cần build như CI, thay `npm run setup` bằng `npm run setup:ci` để bỏ qua bước
+tải Electron.
 
 Kiểm tra `plugins/vietnamese/` trước. Nếu đã có thư mục `Template`, bỏ qua lệnh
 `node -e` bên dưới. Nếu mẫu có tiền tố `broken_`, công cụ build bỏ qua nó. Chép

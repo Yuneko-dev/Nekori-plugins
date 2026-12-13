@@ -1,4 +1,5 @@
 node_modules
+/.nekori/
 .vscode
 .idea
 .env

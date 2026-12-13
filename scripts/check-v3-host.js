@@ -67,7 +67,7 @@ module.exports.default = definePlugin({
     return {items:[],hasNextPage:false};
   },
   details: ({path}) => ({title:'Test',path,layout:'flat',chapters:[]}),
-  chapter: ({path}) => ({state:'ready',html:'<p>OK</p>',origin:path}),
+  chapter: ({path}) => ({state:'ready',origin:path,injectDocumentStartJavaScript:'window.fixture = true;'}),
 }, events => { events.handle(NekoriEvents.HomepageAction, () => ({items:[],hasNextPage:false})); });
 `;
 const host = createDevHost(store);
@@ -84,6 +84,9 @@ assert.equal(
   (await first.chapter({ path: 'https://bad.test', work: 'work' })).origin,
   'https://bad.test',
 );
+const chapter = await first.chapter({ path: 'https://bad.test', work: 'work' });
+assert.equal(chapter.html, '');
+assert.equal(chapter.injectDocumentStartJavaScript, 'window.fixture = true;');
 // Invalid cookie scope still fails independently of hostPermissions.
 await assert.rejects(search('write'));
 assert.equal(requests.length, 1);

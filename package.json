@@ -41,8 +41,9 @@
     "check:plugins": "node scripts/v3-dev.js check:plugins:v3",
     "check:plugins:v3": "npm run build:prepare && node scripts/check-plugins.js",
     "test:checks": "node scripts/v3-dev.js test:checks:v3",
-    "test:checks:v3": "node scripts/check-v3-host.js && node scripts/check-filters.js && node scripts/check-plugin-error.js && node scripts/check-chapter-content.js && node scripts/check-site-probe.js && node scripts/check-plugin-runner.js",
-    "build:reader": "node scripts/build-reader-client.js"
+    "test:checks:v3": "node scripts/check-v3-host.js && node scripts/check-filters.js && node scripts/check-plugin-error.js && node scripts/check-chapter-content.js && node scripts/check-site-probe.js && node scripts/check-plugin-runner.js && npm run test:preview",
+    "build:reader": "node scripts/build-reader-client.js",
+    "test:preview": "node scripts/check-preview.js"
   },
   "author": "aiko-chan-ai",
   "license": "MIT",

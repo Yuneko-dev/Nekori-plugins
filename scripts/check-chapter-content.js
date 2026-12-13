@@ -29,6 +29,13 @@ assert.equal(
   '<meta name="nekori-video-url">',
 );
 assert.throws(() => validateChapter({ state: 'ready', html: '' }), /empty/);
+assert.equal(
+  validateChapter({
+    state: 'ready',
+    injectDocumentStartJavaScript: 'window.produce = true;',
+  }),
+  '',
+);
 for (const input of [
   {
     state: 'checkpoint',

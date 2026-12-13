@@ -72,6 +72,13 @@ networking are not sandboxed by this list. A source's resolved base stays fixed
 until it is reloaded. Selecting another plugin ends the current settings session.
 A changed JS artifact clears until-update settings.
 
+Chapter `injectDocumentStartJavaScript` runs synchronously from the preview preload
+in the main world, before HTML scripts, for the owning top-level document only.
+It is separate from the plugin's `customJS` asset. Script-only chapters can also
+open Preview. Reloading the same document runs the script again; another chapter,
+iframe or unrelated navigation does not inherit it. The existing `origin` support
+still supplies a data-document base URL, not full Android security-origin parity.
+
 ```bash
 npm run build:dev              # converted sources and their assets during migration
 npm run build:reader           # bundle @nekori/reader with the Electron transport
@@ -79,7 +86,8 @@ npm run build:prepare          # strict plugin and asset build
 npm run build:full             # strict build plus V3 catalogue
 npm run type-check             # client, plugin sources, webviews, Electron main
 node scripts/check-filters.js  # SSR fixtures for V3 filter and setting controls
-npm run test:checks            # offline regressions including the Electron M3U checker
+npm run test:checks            # offline regressions including the Electron M3U and preview checks
+npm run test:preview           # real Electron document-start timing and document ownership
 ```
 
 During migration, `dev`, `build:dev`, `check:plugins` and `test:checks` opt into

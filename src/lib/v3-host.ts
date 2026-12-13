@@ -82,7 +82,10 @@ export function createDevHost(store: Persistence = localStorage) {
     v3Only: true,
     // TODO(hostPermissions): match Android's locked-off control until the optional checks are ready.
     // This flag does not sandbox general fetch or Chromium networking.
-    capabilities: { enforceHostPermissions: false },
+    capabilities: {
+      documentStartJavaScript: true,
+      enforceHostPermissions: false,
+    },
     storage,
     fetch: electronFetch,
     getUserAgent: utils.getUserAgent,

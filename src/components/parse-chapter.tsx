@@ -35,6 +35,8 @@ export default function ParseChapterSection() {
     null,
   );
   const chapterText = chapterContent?.html || '';
+  const hasChapterContent =
+    !!chapterText || !!chapterContent?.injectDocumentStartJavaScript;
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<unknown>(null);
   const requestGenRef = useRef(0);
@@ -117,7 +119,7 @@ export default function ParseChapterSection() {
   ]);
 
   const openPreview = async (content = chapterContent, path = chapterPath) => {
-    if (!plugin || !content?.html) return;
+    if (!plugin || !content) return;
     if (!window.electronAPI) {
       toast.error('Preview requires the Electron playground');
       return;
@@ -142,6 +144,7 @@ export default function ParseChapterSection() {
         }),
         // Same role as react-native-webview's `source.baseUrl` in the app.
         baseUrl: content.origin ?? plugin.baseUrl,
+        injectDocumentStartJavaScript: content.injectDocumentStartJavaScript,
       });
     } catch (error) {
       const message =
@@ -246,7 +249,7 @@ export default function ParseChapterSection() {
 
         <PluginErrorAlert error={fetchError} className="mb-6" />
 
-        {loading && !chapterText ? (
+        {loading && !hasChapterContent ? (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex-1 space-y-2">
@@ -270,7 +273,7 @@ export default function ParseChapterSection() {
               </div>
             </div>
           </div>
-        ) : !chapterText ? (
+        ) : !hasChapterContent ? (
           <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
             <div className="rounded-full bg-muted p-4 mb-4">
               <FileText className="w-8 h-8 text-muted-foreground" />
@@ -284,7 +287,7 @@ export default function ParseChapterSection() {
                 : 'Please select a plugin from the sidebar to get started.'}
             </p>
           </div>
-        ) : chapterText ? (
+        ) : hasChapterContent ? (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex-1">

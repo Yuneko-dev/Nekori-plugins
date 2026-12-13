@@ -2,22 +2,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { customSession } from '../main.js';
+import {
+  loadPreviewDocument,
+  type PreviewDocument,
+} from '../preview-document.js';
 
-type PreviewPayload = {
+type PreviewPayload = PreviewDocument & {
   pluginId: string;
   chapterPath: string;
-  /** Full chapter document, already assembled by the renderer. */
-  html: string;
   /** "Novel name - Chapter name". The document carries the same `<title>`. */
   title?: string;
-  /** Validated chapter origin or resolved base URL — mirrors react-native-webview's `source.baseUrl`. */
-  baseUrl?: string;
 };
 
 let previewWindow: BrowserWindow | null = null;
 
-ipcMain.handle('preview:open', (event, payload: PreviewPayload) => {
-  const { pluginId, chapterPath, html, title, baseUrl } = payload;
+ipcMain.handle('preview:open', async (event, payload: PreviewPayload) => {
+  const { pluginId, chapterPath, title } = payload;
   const sender = event.sender;
 
   if (previewWindow && !previewWindow.isDestroyed()) previewWindow.destroy();
@@ -50,20 +50,6 @@ ipcMain.handle('preview:open', (event, payload: PreviewPayload) => {
 
   const win = previewWindow;
 
-  // `baseURLForDataURL` is Electron's equivalent of the WebView `baseUrl`:
-  // relative URLs in the chapter resolve against the plugin site.
-  // ponytail: data: URL caps out around a couple of MB; swap to a
-  // protocol.handle route if a chapter ever exceeds it.
-  const base = baseUrl
-    ? baseUrl.endsWith('/')
-      ? baseUrl
-      : baseUrl + '/'
-    : undefined;
-
-  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html), {
-    baseURLForDataURL: base,
-  });
-
   const refetch = (request: Electron.IpcMainInvokeEvent) => {
     if (request.sender !== win.webContents)
       throw new Error('Invalid reader sender');
@@ -92,5 +78,6 @@ ipcMain.handle('preview:open', (event, payload: PreviewPayload) => {
     }
   });
 
+  await loadPreviewDocument(win, payload);
   return true;
 });

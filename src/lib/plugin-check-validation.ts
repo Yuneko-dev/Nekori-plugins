@@ -24,15 +24,19 @@ export type MethodCheck = {
 };
 
 // The SDK validates V3 result shapes. Treat checkpoints and challenge HTML as
-// blocked checks rather than successful chapter fetches.
+// blocked checks rather than successful chapter fetches. A document-start producer
+// is a valid fetch result; this checker does not prove the produced DOM is readable.
 export function validateChapter(input: unknown): string {
   if (!input || typeof input !== 'object')
     throw new Error('Expected a V3 chapter');
   const chapter = input as ChapterResult;
   if (chapter.state === 'checkpoint')
     throw new Error('CHECK_BLOCKED ' + chapter.message);
-  const value = chapter.html;
-  if (chapter.state !== 'ready' || !value?.trim())
+  const value = chapter.html ?? '';
+  if (
+    chapter.state !== 'ready' ||
+    (!value.trim() && !chapter.injectDocumentStartJavaScript?.trim())
+  )
     throw new Error('chapter content is empty');
   if (
     /<title[^>]*>[^<]*(?:just a moment|attention required)[^<]*<\/title>|<(?:script|iframe)[^>]+(?:\/cdn-cgi\/challenge-platform\/|challenges\.cloudflare\.com)/i.test(

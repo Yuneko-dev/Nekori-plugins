@@ -19,42 +19,35 @@ Function(
   bundle.outputFiles[0].text,
 )(createRequire(import.meta.url), module, module.exports);
 const { validateChapter, classifyError } = module.exports;
-assert.equal(validateChapter('<p>Legacy</p>'), '<p>Legacy</p>');
+assert.throws(() => validateChapter('<p>Legacy</p>'), /V3/);
 assert.equal(
   validateChapter({
     state: 'ready',
-    type: 'video',
-    html: '<meta name="lnreader-video-poster" content="cover.jpg">',
+    contentType: 'video',
+    html: '<meta name="nekori-video-url">',
   }),
-  '<meta name="lnreader-video-poster" content="cover.jpg">',
+  '<meta name="nekori-video-url">',
 );
-assert.throws(
-  () => validateChapter({ state: 'ready', type: 'invalid', html: 'x' }),
-  /Invalid chapter/,
-);
-assert.throws(
-  () =>
-    validateChapter({
-      state: 'ready',
-      type: 'novel',
-      html: 'x',
-      noCache: 'false',
-    }),
-  /Invalid chapter/,
-);
-assert.throws(
-  () => validateChapter({ state: 'ready', type: 'novel', html: '' }),
-  /empty/,
-);
-try {
+assert.throws(() => validateChapter({ state: 'ready', html: '' }), /empty/);
+assert.equal(
   validateChapter({
+    state: 'ready',
+    injectDocumentStartJavaScript: 'window.produce = true;',
+  }),
+  '',
+);
+for (const input of [
+  {
     state: 'checkpoint',
-    type: 'novel',
-    html: '<div>Captcha</div>',
-    checkpointMessage: 'Verify token',
-  });
-  assert.fail('checkpoint must not be a successful chapter');
-} catch (error) {
-  assert.equal(classifyError(error), 'blocked');
+    message: 'Verify token',
+    noCache: true,
+    noPrefetch: true,
+  },
+  { state: 'ready', html: '<title>Just a moment</title>' },
+]) {
+  assert.throws(
+    () => validateChapter(input),
+    error => classifyError(error) === 'blocked',
+  );
 }
-console.log('Chapter response regressions passed.');
+console.log('V3 chapter response regressions passed.');

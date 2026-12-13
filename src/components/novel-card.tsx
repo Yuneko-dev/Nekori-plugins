@@ -1,3 +1,4 @@
+import type { Work } from '@nekori/api/plugin';
 import { ArrowRight, Copy } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
@@ -8,10 +9,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Plugin } from '@/types/plugin';
 
 type NovelCardProps = {
-  novel: Plugin.NovelItem;
+  novel: Work;
   onParse: (path: string) => void;
 };
 
@@ -26,7 +26,7 @@ export function NovelCard({ novel, onParse }: NovelCardProps) {
       <div className="relative mb-2 overflow-hidden rounded-lg bg-muted aspect-[3/4]">
         <img
           src={novel.cover || '/static/coverNotAvailable.webp'}
-          alt={novel.name}
+          alt={novel.title}
           onError={e => {
             e.currentTarget.onerror = null;
             e.currentTarget.src = '/static/coverNotAvailable.webp';
@@ -36,7 +36,7 @@ export function NovelCard({ novel, onParse }: NovelCardProps) {
       </div>
       <div className="flex flex-col flex-1 min-h-0">
         <h3 className="text-sm font-medium text-foreground line-clamp-2 mb-2 leading-tight h-10">
-          {novel.name}
+          {novel.title}
         </h3>
         <div className="flex gap-1.5 mt-auto">
           <Tooltip>

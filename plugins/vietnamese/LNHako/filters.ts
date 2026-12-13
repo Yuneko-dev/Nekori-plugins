@@ -1,25 +1,19 @@
-import { Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
-export default {
-  title: {
-    type: FilterTypes.TextInput,
-    label: 'Tên truyện',
-    value: '',
-  },
-  author: {
-    type: FilterTypes.TextInput,
-    label: 'Tác giả',
-    value: '',
-  },
-  illustrator: {
-    type: FilterTypes.TextInput,
+export default [
+  // { key: 'title', type: InputType.Text, label: 'Tên truyện', defaultValue: '' },
+  { key: 'author', type: InputType.Text, label: 'Tác giả', defaultValue: '' },
+  {
+    key: 'illustrator',
+    type: InputType.Text,
     label: 'Họa sĩ',
-    value: '',
+    defaultValue: '',
   },
-  status: {
-    type: FilterTypes.Picker,
+  {
+    key: 'status',
+    type: InputType.Picker,
     label: 'Tình trạng',
-    value: '0',
+    defaultValue: '0',
     options: [
       { label: 'Tất cả', value: '0' },
       { label: 'Đang tiến hành', value: '1' },
@@ -27,10 +21,11 @@ export default {
       { label: 'Đã hoàn thành', value: '3' },
     ],
   },
-  sapxep: {
-    type: FilterTypes.Picker,
+  {
+    key: 'sapxep',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'A-Z', value: '' },
       { label: 'Z-A', value: 'tentruyenza' },
@@ -42,10 +37,11 @@ export default {
       { label: 'Số từ', value: 'sotu' },
     ],
   },
-  seriestype: {
-    type: FilterTypes.Picker,
+  {
+    key: 'seriestype',
+    type: InputType.Picker,
     label: 'Loại truyện',
-    value: '0',
+    defaultValue: '0',
     options: [
       { label: 'Tất cả', value: '0' },
       { label: 'Truyện dịch', value: '1' },
@@ -53,10 +49,11 @@ export default {
       { label: 'Sáng tác', value: '3' },
     ],
   },
-  genres: {
-    type: FilterTypes.ExcludableCheckboxGroup,
+  {
+    key: 'genres',
+    type: InputType.XCheckbox,
     label: 'Thể loại',
-    value: {
+    defaultValue: {
       include: [],
       exclude: [],
     },
@@ -319,4 +316,4 @@ export default {
       },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

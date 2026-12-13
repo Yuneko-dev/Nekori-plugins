@@ -1,11 +1,17 @@
-import { fetchApi } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType } from '@nekori/pluginMetadata';
-
-import { Plugin } from '@/types/plugin';
-
+import {
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 type GraphItem = {
   id: string;
   name: string;
@@ -59,37 +65,12 @@ type DeviceCodeResponse = {
   error_description?: string;
 };
 
-class OneDrivePlugin extends NekoriBasePlugin {
-  id = 'yuneko.onedrive';
-  name = 'OneDrive';
-  icon = 'icon.png';
-  site = 'https://onedrive.live.com';
-  version = '1.0.5';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
-
-  pluginSettings: Plugin.PluginSettings = {
-    clientId: {
-      value: '440009a4-c67b-4d15-8426-92308c3d9ae8',
-      label: 'Microsoft Entra application client ID',
-      type: 'Text',
-    },
-    folder: {
-      value: '',
-      label: 'OneDrive folder path',
-      type: 'Text',
-    },
-    logout: {
-      value: false,
-      label: 'Logout and clear Microsoft tokens',
-      type: 'Switch',
-    },
-  };
+class OneDrive {
+  constructor(private readonly ctx: Context) {}
 
   private setting(name: string): string {
-    return (storage.get(name) ||
-      this.pluginSettings[name]?.value ||
-      '') as string;
+    const value = this.ctx.settings[name] ?? this.ctx.storage.get(name);
+    return typeof value === 'string' ? value : '';
   }
 
   private get folder(): string {
@@ -102,18 +83,17 @@ class OneDrivePlugin extends NekoriBasePlugin {
     return folder.replace(/^\/+|\/+$/g, '');
   }
 
-  private clearAuthentication(): void {
-    storage.delete('accessToken');
-    storage.delete('refreshToken');
-    storage.delete('deviceCode');
-    storage.delete('logout');
+  clearAuthentication(): void {
+    this.ctx.storage.delete('accessToken');
+    this.ctx.storage.delete('refreshToken');
+    this.ctx.storage.delete('deviceCode');
   }
 
   private async requestToken(refreshToken: string): Promise<string> {
     const clientId = this.setting('clientId').trim();
     if (!clientId)
       throw new Error('Configure the Microsoft Entra client ID first.');
-    const response = await fetchApi(
+    const response = await this.ctx.fetch(
       'https://login.microsoftonline.com/common/oauth2/v2.0/token',
       {
         method: 'POST',
@@ -132,8 +112,9 @@ class OneDrivePlugin extends NekoriBasePlugin {
         data.error_description || data.error || 'Microsoft Graph login failed.',
       );
     }
-    if (data.refresh_token) storage.set('refreshToken', data.refresh_token);
-    storage.set('accessToken', data.access_token);
+    if (data.refresh_token)
+      this.ctx.storage.set('refreshToken', data.refresh_token);
+    this.ctx.storage.set('accessToken', data.access_token);
     return data.access_token;
   }
 
@@ -144,7 +125,7 @@ class OneDrivePlugin extends NekoriBasePlugin {
 
     let deviceCode = this.setting('deviceCode').trim();
     if (!deviceCode) {
-      const response = await fetchApi(
+      const response = await this.ctx.fetch(
         'https://login.microsoftonline.com/common/oauth2/v2.0/devicecode',
         {
           method: 'POST',
@@ -169,13 +150,13 @@ class OneDrivePlugin extends NekoriBasePlugin {
         );
       }
       deviceCode = data.device_code;
-      storage.set('deviceCode', deviceCode);
+      this.ctx.storage.set('deviceCode', deviceCode);
       throw new Error(
         `${data.message || 'Open the verification URL and enter the code.'} Then retry the plugin.`,
       );
     }
 
-    const response = await fetchApi(
+    const response = await this.ctx.fetch(
       'https://login.microsoftonline.com/common/oauth2/v2.0/token',
       {
         method: 'POST',
@@ -194,22 +175,23 @@ class OneDrivePlugin extends NekoriBasePlugin {
           'Microsoft login is not finished. Complete it, then retry the plugin.',
         );
       }
-      if (data.error === 'expired_token') storage.delete('deviceCode');
+      if (data.error === 'expired_token') this.ctx.storage.delete('deviceCode');
       throw new Error(
         data.error_description || data.error || 'Microsoft login failed.',
       );
     }
-    storage.delete('deviceCode');
-    if (data.refresh_token) storage.set('refreshToken', data.refresh_token);
-    storage.set('accessToken', data.access_token);
+    this.ctx.storage.delete('deviceCode');
+    if (data.refresh_token)
+      this.ctx.storage.set('refreshToken', data.refresh_token);
+    this.ctx.storage.set('accessToken', data.access_token);
     return data.access_token;
   }
 
   private async accessToken(): Promise<string> {
-    if (storage.get('logout') === true) {
+    if (this.ctx.settings.logout === true) {
       this.clearAuthentication();
       throw new Error(
-        'Microsoft tokens cleared. Retry the plugin to sign in again.',
+        'Microsoft tokens cleared. Turn off Logout to sign in again.',
       );
     }
     const accessToken = this.setting('accessToken').trim();
@@ -220,11 +202,11 @@ class OneDrivePlugin extends NekoriBasePlugin {
   }
 
   private async graph<T>(url: string, retry = true): Promise<T> {
-    const response = await fetchApi(url, {
+    const response = await this.ctx.fetch(url, {
       headers: { Authorization: `Bearer ${await this.accessToken()}` },
     });
     if (response.status === 401 && retry && this.setting('refreshToken')) {
-      storage.delete('accessToken');
+      this.ctx.storage.delete('accessToken');
       await this.requestToken(this.setting('refreshToken'));
       return this.graph<T>(url, false);
     }
@@ -406,40 +388,33 @@ class OneDrivePlugin extends NekoriBasePlugin {
     );
   }
 
-  async popularNovels(pageNo: number): Promise<Plugin.NovelItem[]> {
+  async items(pageNo: number, term: string): Promise<Work[]> {
     if (pageNo > 1) return [];
     await this.accessToken();
     const contents = await this.listRootContents();
-    return [
+    const items = [
       ...(await Promise.all(
         contents.folders.map(async folder => ({
-          name: folder.item.name,
+          title: folder.item.name,
           path: this.pathFor(folder.item, folder.path, 'folder'),
           cover: await this.folderCoverUrl(folder),
         })),
       )),
       ...(await Promise.all(
         contents.videos.map(async ({ item, path }) => ({
-          name: this.videoDisplayName(item.name),
+          title: this.videoDisplayName(item.name),
           path: this.pathFor(item, path, 'video'),
           cover: (await this.videoThumbnailUrl(item)) || undefined,
         })),
       )),
     ];
+    const query = term.toLowerCase();
+    return query
+      ? items.filter(item => item.title.toLowerCase().includes(query))
+      : items;
   }
 
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    if (pageNo > 1) return [];
-    const query = searchTerm.toLowerCase();
-    return (await this.popularNovels(1)).filter(item =>
-      item.name.toLowerCase().includes(query),
-    );
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
+  async details(novelPath: string): Promise<Details> {
     const params = new URLSearchParams(novelPath.split('?')[1] || '');
     const name = params.get('name') || 'Video';
     const type = params.get('type') || 'video';
@@ -453,37 +428,39 @@ class OneDrivePlugin extends NekoriBasePlugin {
         path,
       );
       return {
+        layout: ChapterLayout.Flat,
         path: novelPath,
-        name,
+        title: name,
         cover: await this.folderCoverUrl({
           item: { id, name, folder: {} },
           path,
         }),
-        status: NovelStatus.Ongoing,
+        status: WorkStatus.Ongoing,
         chapters: videos.map(({ item, path: videoPath }, index) => ({
-          name: item.name.replace(/\.(mp4|mkv|ts)$/i, ''),
+          title: item.name.replace(/\.(mp4|mkv|ts)$/i, ''),
           path: this.pathFor(item, videoPath, 'video'),
-          chapterNumber: index + 1,
+          number: index + 1,
         })),
       };
     }
 
     return {
+      layout: ChapterLayout.Flat,
       path: novelPath,
-      name: this.videoDisplayName(name),
+      title: this.videoDisplayName(name),
       cover: (await this.videoThumbnailUrl({ id, name })) || undefined,
-      status: NovelStatus.Ongoing,
+      status: WorkStatus.Ongoing,
       chapters: [
         {
-          name: this.videoDisplayName(name),
+          title: this.videoDisplayName(name),
           path: this.pathFor({ id, name }, path, 'video'),
-          chapterNumber: 1,
+          number: 1,
         },
       ],
     };
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     const params = new URLSearchParams(chapterPath.split('?')[1] || '');
     const id = params.get('id');
     if (!id) throw new Error('Invalid OneDrive video ID.');
@@ -497,8 +474,8 @@ class OneDrivePlugin extends NekoriBasePlugin {
       );
 
     return {
-      state: 'ready',
-      type: 'video',
+      state: ChapterState.Ready,
+      contentType: ContentType.Video,
       noCache: true,
       noPrefetch: true,
       html: [
@@ -514,8 +491,57 @@ class OneDrivePlugin extends NekoriBasePlugin {
   }
 
   resolveUrl(): string {
-    return this.site;
+    return this.ctx.baseUrl;
   }
 }
 
-export default new OneDrivePlugin();
+async function listing(ctx: Context, page: number, query = '') {
+  const items = await new OneDrive(ctx).items(page, query);
+  return { items, hasNextPage: false };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'yuneko.onedrive',
+    name: 'OneDrive',
+    version: '1.1.0',
+    baseUrl: 'https://onedrive.live.com',
+    assets: { icon: 'icon.png' },
+    defaultContentType: ContentType.Video,
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getSettings: () => [
+      {
+        key: 'clientId',
+        label: 'Microsoft Entra application client ID',
+        type: InputType.Text,
+        defaultValue: '440009a4-c67b-4d15-8426-92308c3d9ae8',
+      },
+      {
+        key: 'folder',
+        label: 'OneDrive folder path',
+        type: InputType.Text,
+        defaultValue: '',
+      },
+      {
+        key: 'logout',
+        label: 'Logout and clear Microsoft tokens',
+        type: InputType.Switch,
+        defaultValue: false,
+      },
+    ],
+    search: ({ ctx, page, query }) => listing(ctx, page, query),
+    details: ({ ctx, path }) => new OneDrive(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new OneDrive(ctx).chapter(path),
+    resolveUrl: ({ ctx }) => new OneDrive(ctx).resolveUrl(),
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page }) =>
+      listing(ctx, page),
+    );
+    events.on(NekoriEvents.SettingChange, ({ ctx, key, newValue }) => {
+      if (key === 'logout' && newValue.present && newValue.value === true)
+        new OneDrive(ctx).clearAuthentication();
+    });
+  },
+);

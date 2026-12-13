@@ -1,10 +1,11 @@
-import { Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
-export default {
-  type: {
-    type: FilterTypes.Picker,
+export default [
+  {
+    key: 'type',
+    type: InputType.Picker,
     label: 'Loại truyện',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Novel', value: 'NOVEL' },
@@ -13,10 +14,11 @@ export default {
       { label: 'Doujin', value: 'DOUJIN' },
     ],
   },
-  sort: {
-    type: FilterTypes.Picker,
+  {
+    key: 'sort',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: 'latest',
+    defaultValue: 'latest',
     options: [
       { label: 'Mới cập nhật', value: 'latest' },
       { label: 'Lượt xem (Tất cả)', value: 'views' },
@@ -29,10 +31,11 @@ export default {
       { label: 'Yêu thích (Tháng)', value: 'bookmarks_month' },
     ],
   },
-  status: {
-    type: FilterTypes.Picker,
+  {
+    key: 'status',
+    type: InputType.Picker,
     label: 'Trạng thái',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Đang tiến hành', value: 'ONGOING' },
@@ -41,10 +44,11 @@ export default {
       { label: 'Đã hủy', value: 'CANCELLED' },
     ],
   },
-  creator: {
-    type: FilterTypes.Picker,
+  {
+    key: 'creator',
+    type: InputType.Picker,
     label: 'Tác giả / Họa sĩ',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       {
@@ -971,10 +975,11 @@ export default {
       { label: "訸安 (Young'an)", value: 'hoa-an' },
     ],
   },
-  tags: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'tags',
+    type: InputType.Checkbox,
     label: 'Thể loại',
-    value: [],
+    defaultValue: [],
     options: [
       { label: 'Espionage', value: 'espionage' },
       { label: '4-koma', value: '4-koma' },
@@ -1138,4 +1143,4 @@ export default {
       { label: 'Zombies', value: 'zombies' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

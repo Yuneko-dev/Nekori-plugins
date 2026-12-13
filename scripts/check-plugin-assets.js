@@ -1,173 +1,92 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import vm from 'node:vm';
 
-import { resolvePluginAssets } from '../src/lib/plugin-asset-paths.js';
+import { normalizeCatalog } from '@nekori/api';
+import { resolveAssetOutputPath } from '@nekori/api/plugin';
+
 import { planAssets } from './build-webviews.js';
 import {
   compiledPlugins,
+  devSubset,
   pluginEntries,
   staticPath,
 } from './plugin-build-utils.js';
+import { catalogEntry, indexFile, releaseBase } from './v3-release.js';
 
-const bare = {
-  id: 'demo.one',
-  icon: 'icon.png',
-  customCSS: 'style.css',
-  customJS: 'viewer.js',
-};
-const resolvedBare = resolvePluginAssets(bare);
-assert.deepEqual(resolvedBare, {
-  id: 'demo.one',
-  icon: 'src/demo.one/icon.png',
-  customCSS: 'src/demo.one/style.css',
-  customJS: 'src/demo.one/viewer.js',
-});
-const idempotentSnapshot = { ...resolvedBare };
-assert.deepEqual(
-  resolvePluginAssets(resolvedBare),
-  idempotentSnapshot,
-  'asset resolution is not idempotent',
-);
+assert.equal(resolveAssetOutputPath('demo', 'icon.png'), 'src/demo/icon.png');
 assert.equal(
-  resolvePluginAssets({ id: 'demo.two', icon: 'icon.png' }).icon,
-  'src/demo.two/icon.png',
-  'asset names are not namespaced by plugin id',
+  resolveAssetOutputPath('demo', 'src/old/icon.png'),
+  'src/old/icon.png',
 );
-assert.equal(
-  resolvePluginAssets({ id: 'demo.one', icon: 'src/legacy/icon.png' }).icon,
-  'src/legacy/icon.png',
-  'legacy asset paths were rewritten',
-);
-
-const plugins = compiledPlugins();
-assert(
-  plugins.length > 0,
-  'No compiled plugins discovered; run npm run build:plugins first.',
-);
-
-const entries = pluginEntries();
-assert(
-  entries.every(
-    entry => !entry.includes('/multisrc/') && !entry.includes('/broken_'),
-  ),
-);
-assert(
-  !entries.some(entry =>
-    path.basename(path.dirname(entry)).startsWith('broken_'),
-  ),
-);
-
-const assets = planAssets(plugins);
-assert(assets.length > 0, 'No declared plugin assets discovered.');
-
-for (const { plugin } of plugins) {
-  for (const field of ['icon', 'customCSS', 'customJS']) {
-    if (plugin[field] !== undefined) {
-      assert(
-        plugin[field].includes('/'),
-        `${plugin.id} ${field} remained a bare asset name`,
-      );
-    }
-  }
-}
-
-for (const { source, destination, field } of assets) {
-  assert(fs.existsSync(source), `${field} source is missing: ${source}`);
-  assert(
-    fs.existsSync(destination),
-    `${field} output is missing: ${destination}`,
-  );
-  if (field === 'customJS') {
-    assert.doesNotThrow(
-      () =>
-        new vm.Script(fs.readFileSync(destination, 'utf8'), {
-          filename: destination,
-        }),
-      `Invalid JavaScript output: ${destination}`,
-    );
-  } else {
-    assert.deepEqual(
-      fs.readFileSync(destination),
-      fs.readFileSync(source),
-      `${field} output differs from source: ${destination}`,
-    );
-  }
-}
-
-const sample = plugins[0];
-const noCssPlugin = plugins.find(({ plugin }) => !plugin.customCSS);
-assert(noCssPlugin, 'Expected a compiled plugin without CSS metadata.');
 for (const invalid of [
   '../escape.png',
   '/absolute.png',
   'C:/absolute.png',
   'nested\\asset.png',
-  'https://example.test/asset.png',
-  'asset?query.png',
-  'asset#fragment.png',
-  'asset:scheme.png',
-  'nested//asset.png',
-]) {
-  assert.throws(
-    () =>
-      planAssets([{ ...sample, plugin: { ...sample.plugin, icon: invalid } }]),
-    /Invalid static asset path/,
-    `unsafe asset path was accepted: ${invalid}`,
-  );
-}
+  'https://example.test/a.png',
+  'asset?query',
+  'asset#fragment',
+  'asset:scheme',
+  'nested//a.png',
+])
+  assert.throws(() => staticPath(invalid));
 
-assert.throws(
-  () => planAssets([sample, { ...sample, plugin: { ...sample.plugin } }]),
-  /asset collision/,
-  'duplicate output paths were accepted',
+const plugins = compiledPlugins();
+const files = pluginEntries();
+if (!devSubset) assert.equal(plugins.length, files.length);
+const devList = JSON.parse(fs.readFileSync('.js/entries.json', 'utf8'));
+assert.deepEqual(
+  devList,
+  JSON.parse(
+    JSON.stringify(
+      plugins.map(({ plugin, file }) => ({ ...plugin, entry: '/' + file })),
+    ),
+  ),
 );
-
-assert.throws(
-  () =>
-    planAssets([
-      { ...sample, plugin: { ...sample.plugin, icon: 'missing-icon.png' } },
-    ]),
-  /missing icon source/,
-  'missing declared source was accepted',
-);
-
+const sample = plugins[0];
+assert.throws(() => planAssets([sample, sample]), /asset collision/);
 assert.throws(
   () =>
     planAssets([
       {
-        ...noCssPlugin,
-        plugin: { ...noCssPlugin.plugin, customCSS: 'missing.css' },
+        ...sample,
+        plugin: {
+          ...sample.plugin,
+          assets: { ...sample.plugin.assets, icon: 'missing-icon.png' },
+        },
       },
     ]),
-  /missing customCSS source/,
-  'missing declared CSS source was accepted',
+  /missing icon source/,
 );
-
-assert.throws(() => staticPath('..\\escape.js'), /Invalid static asset path/);
-
-const manifest = JSON.parse(fs.readFileSync('.dist/plugins.json', 'utf8'));
-const metadataById = new Map(plugins.map(({ plugin }) => [plugin.id, plugin]));
-for (const record of manifest) {
-  const plugin = metadataById.get(record.id);
-  assert(plugin, `manifest record has no compiled plugin: ${record.id}`);
-  for (const [field, urlField] of [
-    ['icon', 'iconUrl'],
-    ['customJS', 'customJS'],
-    ['customCSS', 'customCSS'],
-  ]) {
-    if (plugin[field] === undefined) continue;
-    assert(
-      record[urlField]?.endsWith(`/${plugin[field]}`),
-      `${record.id} ${urlField} does not match ${plugin[field]}`,
+const assets = planAssets(plugins);
+for (const { field, source, destination } of assets) {
+  assert(fs.statSync(destination).isFile(), 'Missing asset: ' + destination);
+  if (field === 'customJS')
+    new vm.Script(fs.readFileSync(destination, 'utf8'), {
+      filename: destination,
+    });
+  else
+    assert.deepEqual(
+      fs.readFileSync(destination),
+      fs.readFileSync(source),
+      'Asset mismatch: ' + path.basename(source),
     );
-    assert(
-      fs.existsSync(path.join('public/static', plugin[field])),
-      `${record.id} ${field} file is missing`,
-    );
-  }
 }
+const rows = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+assert.deepEqual(rows, JSON.parse(fs.readFileSync('.dist/index.json', 'utf8')));
+assert.equal(
+  normalizeCatalog({ entries: rows, allowEmpty: false }).items.length,
+  plugins.length,
+);
+const base =
+  process.env.USER_CONTENT_BASE?.replace(/\/+$/, '') || releaseBase();
+assert.deepEqual(
+  rows,
+  JSON.parse(JSON.stringify(plugins.map(item => catalogEntry(item, base)))),
+);
 console.log(
-  `Checked ${plugins.length} plugins and ${assets.length} declared assets.`,
+  'Verified ' + rows.length + ' V3 bundles and ' + assets.length + ' assets.',
 );

@@ -1,13 +1,23 @@
-import { fetchText } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
 import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  ContentWarning,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { decodeHtmlEntities, encodeHtmlEntities } from '@nekori/utils';
 import { load as loadCheerio } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 const SITE = 'https://cosplaytele.com';
 
@@ -64,10 +74,8 @@ function buildListUrl(
   return `${normalized}page/${pageNo}/`;
 }
 
-function parseNovelCards(
-  $: ReturnType<typeof loadCheerio>,
-): Plugin.NovelItem[] {
-  const novels: Plugin.NovelItem[] = [];
+function parseNovelCards($: ReturnType<typeof loadCheerio>): Work[] {
+  const novels: Work[] = [];
   const seen = new Set<string>();
 
   $('.large-10 .box-blog-post').each((_, box) => {
@@ -92,7 +100,7 @@ function parseNovelCards(
       cover = SITE + cover;
     }
 
-    novels.push({ name, path, cover });
+    novels.push({ title: name, path, cover });
   });
 
   return novels;
@@ -167,69 +175,28 @@ function collectVideoEmbeds($: ReturnType<typeof loadCheerio>): string[] {
   return embeds;
 }
 
-class CosplayTelePlugin extends NekoriBasePlugin {
-  id = 'cosplaytele';
-  name = 'CosplayTele';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.1.2';
-  minApiVersion = 2;
-  contentType = ContentType.MIXED;
-  contentWarning = ContentWarning.NSFW;
-
-  customJS = 'custom.js';
-  customCSS = 'custom.css';
-
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: `${SITE}/`,
-    },
-  };
-
-  filters = {
-    levelCosplay: {
-      label: 'Level Cosplay',
-      type: FilterTypes.Picker,
-      value: '',
-      options: levelCosplayOptions,
-    },
-    topCosplay: {
-      label: 'Top Cosplay',
-      type: FilterTypes.Picker,
-      value: '',
-      options: topCosplayOptions,
-    },
-  } satisfies Filters;
+class CosplayTele {
+  constructor(private readonly ctx: Context) {}
 
   private async fetchPage(url: string): Promise<string> {
-    return fetchText(url.startsWith('http') ? url : `${SITE}${url}`);
+    const response = await this.ctx.fetch(
+      url.startsWith('http') ? url : `${SITE}${url}`,
+    );
+    return response.ok ? response.text() : '';
   }
 
-  async popularNovels(
-    pageNo: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const level = filters.levelCosplay.value as string;
-    const top = filters.topCosplay.value as string;
-    const url = buildListUrl(pageNo, level, top);
-    const html = await this.fetchPage(url);
-    const $ = loadCheerio(html);
-    return parseNovelCards($);
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const term = encodeURIComponent(searchTerm.trim());
+  async browse(pageNo: number, filters: Values, term: string) {
+    const level = String(filters.levelCosplay || '');
+    const top = String(filters.topCosplay || '');
     const url =
-      pageNo > 1 ? `${SITE}/page/${pageNo}/?s=${term}` : `${SITE}/?s=${term}`;
+      buildListUrl(pageNo, level, top) +
+      (term ? '?s=' + encodeURIComponent(term) : '');
     const html = await this.fetchPage(url);
     const $ = loadCheerio(html);
     return parseNovelCards($);
   }
 
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
+  async details(novelPath: string): Promise<Details> {
     const path = novelPath.split('#')[0];
     const html = await this.fetchPage(path);
     const $ = loadCheerio(html);
@@ -256,36 +223,37 @@ class CosplayTelePlugin extends NekoriBasePlugin {
     const summary = extractDownloadSummary($);
     const embeds = collectVideoEmbeds($);
 
-    const chapters: Plugin.ChapterItem[] = [
+    const chapters: Chapter[] = [
       {
-        name: 'Photos',
+        title: 'Photos',
         path: `${path}${PHOTOS_SUFFIX}`,
-        chapterNumber: 1,
+        number: 1,
       },
     ];
 
     if (embeds.length > 0) {
       chapters.push({
-        name: 'Video',
+        title: 'Video',
         path: `${path}${VIDEO_SUFFIX}`,
-        chapterNumber: 2,
+        number: 2,
       });
     }
 
     return {
+      layout: ChapterLayout.Flat,
       path,
-      name,
-      author,
-      artist: author,
+      title: name,
+      authors: author ? [author] : [],
+      artists: author ? [author] : [],
       cover,
-      genres: genres.join(', '),
-      status: NovelStatus.Completed,
+      genres,
+      status: WorkStatus.Completed,
       summary,
       chapters,
     };
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     if (chapterPath.endsWith(PHOTOS_SUFFIX)) {
       const novelPath = chapterPath.slice(0, -PHOTOS_SUFFIX.length);
       const html = await this.fetchPage(novelPath);
@@ -294,11 +262,11 @@ class CosplayTelePlugin extends NekoriBasePlugin {
       if (!photos.length) {
         return {
           html: '<p>No photos found in this post.</p>',
-          state: 'checkpoint',
-          type: 'image',
+          state: ChapterState.Checkpoint,
+          contentType: ContentType.Image,
           noCache: true,
           noPrefetch: true,
-          checkpointMessage: 'No photos found in this post.',
+          message: 'No photos found in this post.',
         };
       }
       const imgs = photos
@@ -309,8 +277,8 @@ class CosplayTelePlugin extends NekoriBasePlugin {
         .join('\n');
       return {
         html: `<div class="cosplaytele-photos">${imgs}</div>`,
-        state: 'ready',
-        type: 'image',
+        state: ChapterState.Ready,
+        contentType: ContentType.Image,
       };
     }
 
@@ -322,11 +290,11 @@ class CosplayTelePlugin extends NekoriBasePlugin {
       if (!embeds.length) {
         return {
           html: '<p>No embedded video on this post.</p>',
-          state: 'checkpoint',
-          type: 'video',
+          state: ChapterState.Checkpoint,
+          contentType: ContentType.Video,
           noCache: true,
           noPrefetch: true,
-          checkpointMessage: 'No embedded video on this post.',
+          message: 'No embedded video on this post.',
         };
       }
 
@@ -336,8 +304,8 @@ class CosplayTelePlugin extends NekoriBasePlugin {
           '<meta name="nekori-video-mode" content="lazy">',
           `<div id="cosplaytele-player" data-embeds="${embedJson}" style="display:none"></div>`,
         ].join('\n'),
-        state: 'ready',
-        type: 'video',
+        state: ChapterState.Ready,
+        contentType: ContentType.Video,
         noCache: true,
         noPrefetch: true,
       };
@@ -346,11 +314,70 @@ class CosplayTelePlugin extends NekoriBasePlugin {
     throw new Error('Invalid chapter path: ' + chapterPath);
   }
 
-  resolveUrl(path: string, isNovel?: boolean): string {
+  resolveUrl(path: string): string {
     const clean = path.split('#')[0];
     if (isUrlAbsolute(clean)) return clean;
     return `${SITE}${clean.startsWith('/') ? clean : `/${clean}`}`;
   }
 }
 
-export default new CosplayTelePlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+) {
+  const items = await new CosplayTele(ctx).browse(page, filters, query.trim());
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'cosplaytele',
+    name: 'CosplayTele',
+    version: '1.2.0',
+    baseUrl: SITE,
+    assets: {
+      icon: 'icon.png',
+      customJS: 'custom.js',
+      customCSS: 'custom.css',
+    },
+    defaultContentType: ContentType.Mixed,
+    contentWarning: ContentWarning.Nsfw,
+    imageRequestInit: {
+      headers: {
+        Referer: `${SITE}/`,
+      },
+    },
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters() {
+      return [
+        {
+          key: 'levelCosplay',
+          label: 'Level Cosplay',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: levelCosplayOptions,
+        },
+        {
+          key: 'topCosplay',
+          label: 'Top Cosplay',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: topCosplayOptions,
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new CosplayTele(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new CosplayTele(ctx).chapter(path),
+    resolveUrl: ({ ctx, path }) => new CosplayTele(ctx).resolveUrl(path),
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      listing(ctx, page, filters),
+    );
+  },
+);

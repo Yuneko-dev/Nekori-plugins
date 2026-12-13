@@ -1,11 +1,19 @@
-import { fetchApi } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-
-import { Plugin } from '@/types/plugin';
-
+import {
+  type Chapter,
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 /**
  * fenrirealm.com is a SvelteKit front end over a JSON API:
  *
@@ -19,7 +27,7 @@ import { Plugin } from '@/types/plugin';
  * that page passes the site's check in the browser (proof of work or an
  * invisible Turnstile), sends the result with its token request and decrypts
  * the chapter it gets back. A plugin's requests cannot do that, and this
- * plugin does not imitate a browser to try. parseChapter returns a
+ * plugin does not imitate a browser to try. chapter returns a
  * placeholder; the reader script (webview/index.js) loads the site's reader
  * page in a frame of Nekori's reader, whose base URL is this plugin's site,
  * and puts the text that page displays in place of the placeholder. If the
@@ -133,8 +141,8 @@ const coverOf = (n: ApiNovel): string | undefined =>
       : SITE + n.cover.replace(/^\/+/, '')
     : undefined;
 
-const toNovel = (n: ApiNovel): Plugin.NovelItem => ({
-  name: clean(n.title) || String(n.slug),
+const toNovel = (n: ApiNovel): Work => ({
+  title: clean(n.title) || String(n.slug),
   path: 'series/' + n.slug,
   cover: coverOf(n),
 });
@@ -168,51 +176,19 @@ const chapterName = (c: ApiChapter): string => {
   return (isLocked(c) ? '🔒 ' : '') + name;
 };
 
-class FenrirRealmPlugin extends NekoriBasePlugin {
-  id = 'fenrirealm';
-  name = 'Fenrir Realm';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.0.1';
-  customJS = 'reader.js';
-  customCSS = 'reader.css';
+function timestamp(value: string | null | undefined) {
+  const ms = Date.parse(value || '');
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
 
-  filters = {
-    sort: {
-      type: FilterTypes.Picker,
-      label: 'Sort',
-      value: 'popular',
-      options: [
-        { label: 'Popular', value: 'popular' },
-        { label: 'Latest', value: 'latest' },
-        { label: 'Updated', value: 'updated' },
-      ],
-    },
-    status: {
-      type: FilterTypes.Picker,
-      label: 'Status',
-      value: '',
-      options: [
-        { label: 'All', value: '' },
-        { label: 'Ongoing', value: 'on-going' },
-        { label: 'Completed', value: 'completed' },
-        { label: 'Hiatus', value: 'hiatus' },
-        { label: 'On Hold', value: 'on-hold' },
-        { label: 'Dropped', value: 'dropped' },
-      ],
-    },
-    // The site's numeric genre ids; it ignores genre slugs.
-    genres: {
-      type: FilterTypes.CheckboxGroup,
-      label: 'Genres',
-      value: [] as string[],
-      options: GENRES.map((g, i) => ({ label: g, value: String(i + 1) })),
-    },
-  } satisfies Filters;
+class FenrirRealm {
+  constructor(private readonly ctx: Context) {}
 
   private async json(path: string): Promise<unknown> {
     const url = API + path;
-    const r = await fetchApi(url, { headers: { Accept: 'application/json' } });
+    const r = await this.ctx.fetch(url, {
+      headers: { Accept: 'application/json' },
+    });
     if (r.status === 429) {
       throw fail(
         'Fenrir Realm is rate limiting requests. Wait a minute, then try again.',
@@ -248,7 +224,7 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
         };
       }
     }
-    storage.set(
+    this.ctx.storage.set(
       'chapters:' + slug,
       byChapter,
       Date.now() + 7 * 24 * 3600 * 1000,
@@ -260,7 +236,7 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
     slug: string,
     chapter: string,
   ): Promise<KnownChapter | undefined> {
-    let known = storage.get('chapters:' + slug) as
+    let known = this.ctx.storage.get('chapters:' + slug) as
       | Record<string, KnownChapter>
       | undefined;
     let c = known?.[chapter];
@@ -276,39 +252,26 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
     return c;
   }
 
-  async popularNovels(
-    pageNo: number,
-    {
-      showLatestNovels,
-      filters,
-    }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const sort = showLatestNovels
-      ? 'latest'
-      : filters?.sort?.value || 'popular';
-    let q = `series?sort=${sort}&page=${pageNo}&per_page=${PER_PAGE}`;
-    if (filters?.status?.value) {
-      q += '&statuses[]=' + encodeURIComponent(filters.status.value);
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
+    const sort = latest ? 'latest' : (filters.sort as string) || 'popular';
+    const params = new URLSearchParams({
+      page: String(pageNo),
+      per_page: String(PER_PAGE),
+    });
+    if (term) params.set('search', term);
+    if (!term || filters.sort) params.set('sort', sort);
+    if (filters.status as string) {
+      params.append('statuses[]', String(filters.status));
     }
-    for (const g of filters?.genres?.value || []) {
-      q += '&genres[]=' + encodeURIComponent(g);
+    for (const g of (filters.genres as readonly string[] | undefined) || []) {
+      params.append('genres[]', g);
     }
-    return listOf<ApiNovel>(await this.json(q))
+    return listOf<ApiNovel>(await this.json('series?' + params))
       .filter(n => n && n.slug)
       .map(toNovel);
   }
 
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const q = `series?search=${encodeURIComponent(searchTerm)}&page=${pageNo}&per_page=${PER_PAGE}`;
-    return listOf<ApiNovel>(await this.json(q))
-      .filter(n => n && n.slug)
-      .map(toNovel);
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
+  async details(novelPath: string): Promise<Details> {
     const { slug } = splitPath(novelPath);
     const res = (await this.json('series/' + encodeURIComponent(slug))) as {
       data?: ApiNovel;
@@ -318,42 +281,45 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
       await this.json('series/' + encodeURIComponent(slug) + '/chapters'),
     );
     this.remember(slug, list);
-    const chapters: Plugin.ChapterItem[] = list
+    const chapters: Chapter[] = list
       .filter(c => c && c.slug !== undefined && c.slug !== null)
       .map(c => ({
-        name: chapterName(c),
+        title: chapterName(c),
         path: 'series/' + slug + '/' + c.slug,
-        releaseTime: c.created_at || undefined,
-        chapterNumber: typeof c.number === 'number' ? c.number : undefined,
+        releasedAt: timestamp(c.created_at || undefined),
+        number: typeof c.number === 'number' ? c.number : undefined,
       }))
-      .sort((a, b) => (a.chapterNumber || 0) - (b.chapterNumber || 0));
+      .sort((a, b) => (a.number || 0) - (b.number || 0));
 
-    const novel: Plugin.SourceNovel = {
+    const summary = stripTags(s.description);
+    const author = s.user?.name || s.user?.username;
+    const genres = (s.genres || []).flatMap(g =>
+      g.name || g.slug ? [g.name || g.slug!] : [],
+    );
+    const status = (s.status || '').toLowerCase();
+    return {
+      layout: ChapterLayout.Flat,
       path: 'series/' + slug,
-      name: clean(s.title) || slug,
+      title: clean(s.title) || slug,
       cover: coverOf(s),
       chapters,
+      summary: summary || undefined,
+      authors: author ? [author] : [],
+      genres,
+      status:
+        status === 'on-going' || status === 'ongoing'
+          ? WorkStatus.Ongoing
+          : status === 'completed'
+            ? WorkStatus.Completed
+            : status === 'hiatus' || status === 'on-hold'
+              ? WorkStatus.OnHiatus
+              : status === 'dropped'
+                ? WorkStatus.Cancelled
+                : WorkStatus.Unknown,
     };
-    const summary = stripTags(s.description);
-    if (summary) novel.summary = summary;
-    const author = s.user?.name || s.user?.username;
-    if (author) novel.author = author;
-    const genres = (s.genres || [])
-      .map(g => g.name || g.slug)
-      .filter(Boolean)
-      .join(', ');
-    if (genres) novel.genres = genres;
-    const status = (s.status || '').toLowerCase();
-    if (status === 'on-going' || status === 'ongoing') {
-      novel.status = NovelStatus.Ongoing;
-    } else if (status === 'completed') novel.status = NovelStatus.Completed;
-    else if (status === 'hiatus' || status === 'on-hold') {
-      novel.status = NovelStatus.OnHiatus;
-    } else if (status === 'dropped') novel.status = NovelStatus.Cancelled;
-    return novel;
   }
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
+  async chapter(chapterPath: string): Promise<ChapterResult> {
     const p = splitPath(chapterPath);
     if (!p.slug || !p.chapter) {
       throw fail('Not a Fenrir Realm chapter path: ' + chapterPath);
@@ -372,15 +338,15 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
         (price ? ' (' + price + ' runes)' : '') +
         '. Unlock it on fenrirealm.com to read it here.';
       return {
-        state: 'checkpoint',
-        type: 'novel',
+        state: ChapterState.Checkpoint,
+        contentType: ContentType.Novel,
         html:
           '<p>' +
           escapeHtml(message) +
           '</p><p><a href="' +
           escapeHtml(pageUrl) +
           '">Open this chapter on fenrirealm.com</a></p>',
-        checkpointMessage: message,
+        message,
         noCache: true,
         noPrefetch: true,
       };
@@ -392,8 +358,8 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
     // the site's reader page; without it, the note says why and what to do.
     // Each load costs the site a check, so there is no read-ahead.
     return {
-      state: 'ready',
-      type: 'novel',
+      state: ChapterState.Ready,
+      contentType: ContentType.Novel,
       noPrefetch: true,
       html:
         '<div class="fenrir-reader" data-fenrir-page="' +
@@ -421,4 +387,86 @@ class FenrirRealmPlugin extends NekoriBasePlugin {
   }
 }
 
-export default new FenrirRealmPlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  const items = await new FenrirRealm(ctx).browse(
+    page,
+    filters,
+    query.trim(),
+    latest,
+  );
+  return { items, hasNextPage: items.length > 0 };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'fenrirealm',
+    name: 'Fenrir Realm',
+    version: '1.1.0',
+    baseUrl: SITE,
+    assets: {
+      icon: 'icon.png',
+      customJS: 'reader.js',
+      customCSS: 'reader.css',
+    },
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'sort',
+          label: 'Sort',
+          type: InputType.Picker,
+          defaultValue: 'popular',
+          options: [
+            { label: 'Popular', value: 'popular' },
+            { label: 'Latest', value: 'latest' },
+            { label: 'Updated', value: 'updated' },
+          ],
+        },
+        {
+          key: 'status',
+          label: 'Status',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: 'All', value: '' },
+            { label: 'Ongoing', value: 'on-going' },
+            { label: 'Completed', value: 'completed' },
+            { label: 'Hiatus', value: 'hiatus' },
+            { label: 'On Hold', value: 'on-hold' },
+            { label: 'Dropped', value: 'dropped' },
+          ],
+        },
+        {
+          key: 'genres',
+          label: 'Genres',
+          type: InputType.Checkbox,
+          defaultValue: [],
+          options: GENRES.map((g, i) => ({ label: g, value: String(i + 1) })),
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new FenrirRealm(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new FenrirRealm(ctx).chapter(path),
+    resolveUrl: ({ ctx, path, kind }) =>
+      new FenrirRealm(ctx).resolveUrl(path, kind === 'work'),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

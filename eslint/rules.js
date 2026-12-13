@@ -22,6 +22,7 @@ const LNREADER_IMPORTS = [
 ];
 
 const NEKORI_IMPORTS = [
+  '@nekori/webview',
   '@nekori/cookie',
   '@nekori/plugin',
   '@nekori/pluginMetadata',
@@ -33,6 +34,8 @@ const NEKORI_IMPORTS = [
 const DEPRECATED_IMPORTS = ['@nekori/aes'];
 
 const ALLOWED_IMPORTS = new Set([
+  // The V3 authoring SDK is required, not an optional LNReader extension.
+  '@nekori/api/plugin',
   ...LNREADER_IMPORTS,
   ...NEKORI_IMPORTS,
   ...DEPRECATED_IMPORTS,

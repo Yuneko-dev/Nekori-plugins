@@ -28,7 +28,18 @@ const merged = mergeConfig(
       ]),
     ],
 
-    server: { port: 3001, open: false, watch: { ignored: ['**/.js/**'] } },
+    server: {
+      port: 3001,
+      open: false,
+      watch: {
+        ignored: [
+          '**/.js/plugin-check-regression-*/**',
+          '**/.js/check-profile-*',
+          '**/.js/check-profile-*/**',
+          '**/.js/webview-check/**',
+        ],
+      },
+    },
   }),
 );
 

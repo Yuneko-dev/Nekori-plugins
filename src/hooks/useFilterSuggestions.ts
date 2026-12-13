@@ -1,7 +1,7 @@
-import type { FilterOption } from '@libs/filterInputs';
+import type { Option as FilterOption, Values } from '@nekori/api/plugin';
 import { useEffect, useRef, useState } from 'react';
 
-import type { Plugin } from '@/types/plugin';
+import type { DevSource } from '@/lib/v3-host';
 
 const DEBOUNCE_MS = 250;
 const TIMEOUT_MS = 5_000;
@@ -9,7 +9,9 @@ const MAX_CACHE_ENTRIES = 50;
 const BACKOFF_MS = [0, 2_000, 5_000, 10_000, 30_000];
 
 type UseFilterSuggestionsArgs = {
-  plugin?: Plugin.PluginSource;
+  plugin: DevSource;
+  kind: 'filter' | 'setting';
+  values: Values;
   filterKey: string;
   query: string;
   enabled: boolean;
@@ -18,36 +20,41 @@ type UseFilterSuggestionsArgs = {
 export function useFilterSuggestions({
   plugin,
   filterKey,
+  kind,
+  values,
   query,
   enabled,
 }: UseFilterSuggestionsArgs) {
-  const [suggestions, setSuggestions] = useState<FilterOption[]>([]);
+  const [suggestions, setSuggestions] = useState<readonly FilterOption[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const cacheRef = useRef<Map<string, FilterOption[]>>(new Map());
+  const cacheRef = useRef<Map<string, readonly FilterOption[]>>(new Map());
   const requestIdRef = useRef(0);
   const failureCountRef = useRef(0);
   const blockedUntilRef = useRef(0);
 
   useEffect(() => {
-    cacheRef.current.clear();
     failureCountRef.current = 0;
     blockedUntilRef.current = 0;
-    setSuggestions([]);
-    setLoading(false);
-  }, [plugin?.id, filterKey]);
+  }, [plugin, filterKey, kind]);
 
   useEffect(() => {
-    const getSuggestions = plugin?.getFilterSuggestions;
+    // Values from other fields may change which options a query returns.
+    cacheRef.current.clear();
+    setSuggestions([]);
+    setLoading(false);
+  }, [plugin, filterKey, kind, values]);
+
+  useEffect(() => {
     const trimmed = query.trim();
-    if (!enabled || typeof getSuggestions !== 'function' || !trimmed) {
+    if (!enabled || !trimmed) {
       requestIdRef.current += 1;
       setSuggestions([]);
       setLoading(false);
       return;
     }
 
-    const cacheKey = `${plugin?.id ?? ''}\0${filterKey}\0${trimmed}`;
+    const cacheKey = trimmed;
     const cached = cacheRef.current.get(cacheKey);
     if (cached) {
       setSuggestions(cached);
@@ -75,19 +82,11 @@ export function useFilterSuggestions({
           );
         });
         const raw = await Promise.race([
-          getSuggestions.call(plugin, filterKey, trimmed),
+          plugin.filterSuggestions({ kind, filterKey, query: trimmed, values }),
           timeout,
         ]);
         if (!active || requestIdRef.current !== reqId) return;
-        const normalized = Array.isArray(raw)
-          ? raw.filter(
-              (item): item is FilterOption =>
-                !!item &&
-                typeof item.value === 'string' &&
-                item.value.length > 0 &&
-                typeof item.label === 'string',
-            )
-          : [];
+        const normalized = raw.suggestions;
         failureCountRef.current = 0;
         blockedUntilRef.current = 0;
         if (cacheRef.current.size >= MAX_CACHE_ENTRIES) {
@@ -115,7 +114,7 @@ export function useFilterSuggestions({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [plugin, filterKey, query, enabled]);
+  }, [plugin, filterKey, query, enabled, kind, values]);
 
   return { suggestions, loading };
 }

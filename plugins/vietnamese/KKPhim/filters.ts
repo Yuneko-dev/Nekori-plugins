@@ -1,10 +1,11 @@
-import { type Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
-export default {
-  sort_lang: {
-    type: FilterTypes.Picker,
+export default [
+  {
+    key: 'sort_lang',
+    type: InputType.Picker,
     label: 'Phiên bản',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Phụ đề (Vietsub)', value: 'vietsub' },
@@ -12,10 +13,11 @@ export default {
       { label: 'Lồng Tiếng', value: 'long-tieng' },
     ],
   },
-  category: {
-    type: FilterTypes.Picker,
+  {
+    key: 'category',
+    type: InputType.Picker,
     label: 'Thể loại',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Hành Động', value: 'hanh-dong' },
@@ -46,10 +48,11 @@ export default {
       { label: 'Kinh Điển', value: 'kinh-dien' },
     ],
   },
-  country: {
-    type: FilterTypes.Picker,
+  {
+    key: 'country',
+    type: InputType.Picker,
     label: 'Quốc gia',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Việt Nam', value: 'viet-nam' },
@@ -90,10 +93,11 @@ export default {
       { label: 'Nam Phi', value: 'nam-phi' },
     ],
   },
-  type: {
-    type: FilterTypes.Picker,
+  {
+    key: 'type',
+    type: InputType.Picker,
     label: 'Loại phim',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Phim Lẻ', value: 'phim-le' },
@@ -103,10 +107,11 @@ export default {
       { label: 'Phim Chiếu Rạp', value: 'phim-chieu-rap' },
     ],
   },
-  year: {
-    type: FilterTypes.Picker,
+  {
+    key: 'year',
+    type: InputType.Picker,
     label: 'Năm sản xuất',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: '2026', value: '2026' },
@@ -128,14 +133,15 @@ export default {
       { label: '2010', value: '2010' },
     ],
   },
-  sort_field: {
-    type: FilterTypes.Picker,
+  {
+    key: 'sort_field',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: 'modified.time',
+    defaultValue: 'modified.time',
     options: [
       { label: 'Mới cập nhật', value: 'modified.time' },
       { label: 'Thời gian đăng', value: 'created.time' },
       { label: 'Năm sản xuất', value: 'year' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

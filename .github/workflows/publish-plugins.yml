@@ -2,55 +2,94 @@ name: Publish Plugins
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [master, refactor]
   push:
-    branches:
-      - master
+    branches: [master]
     paths:
       - 'plugins/**'
       - 'public/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'scripts/build-plugin-manifest.js'
-      - 'scripts/build-plugins.js'
-      - 'scripts/build-webviews.js'
-      - 'scripts/plugin-build-utils.js'
-      - 'src/lib/plugin-asset-paths.js'
-      - 'scripts/publish-plugins.sh'
+      - 'package*.json'
+      - 'scripts/**'
+      - 'src/**'
+      - 'electron/**'
+      - 'tsconfig*.json'
+      - 'eslint*'
+      - 'eslint/**'
+      - '.prettier*'
+      - '.github/actions/setup-v3/**'
       - '.github/workflows/publish-plugins.yml'
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  publish:
-    name: Publish Plugins
+  build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Nekori-plugins
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.REPO_SCOPED_TOKEN }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Install Dependencies
-        run: npm install --omit=dev --ignore-scripts
-
-      - name: Configure Git
+          path: Nekori-plugins
+          persist-credentials: false
+      - uses: ./Nekori-plugins/.github/actions/setup-v3
+      - name: Check formatting, lint and types before publishing from master
+        if: github.event_name == 'push'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          npm run format:check
+          npm run lint
+          npm run type-check
+      - name: Test V3 guards and Template, build and verify all sources
+        run: npm run test:release
+      - name: Stage only verified V3 bundles and referenced assets
+        id: stage
+        run: node scripts/stage-v3-release.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nekori-v3
+          path: ${{ steps.stage.outputs.directory }}
+          include-hidden-files: true
+          if-no-files-found: error
 
-      - name: Publish Plugins (Main Repository)
-        if: github.repository == 'Yuneko-dev/Nekori-plugins'
-        run: npm run publish:plugins 2>> $GITHUB_STEP_SUMMARY
+  publish:
+    needs: build
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      github.repository == 'Yuneko-dev/Nekori-plugins'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nekori-v3
+          path: ${{ runner.temp }}/nekori-v3
+      - name: Publish only the V3 feed, fast-forward only
         shell: bash
-
-      - name: Publish Plugins (Fork - All Branches)
-        if: github.repository != 'Yuneko-dev/Nekori-plugins'
-        run: npm run publish:plugins -- --all-branches
-        shell: bash
+        run: |
+          set -euo pipefail
+          ref=refs/heads/nekori/v3
+          prev=$(git ls-remote --heads origin "$ref")
+          parents=()
+          if [[ -n "$prev" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release.index"
+          export GIT_DIR="$GITHUB_WORKSPACE/.git"
+          export GIT_WORK_TREE="$RUNNER_TEMP/nekori-v3"
+          cd "$GIT_WORK_TREE"
+          test -s .dist/index.min.json
+          git read-tree --empty
+          git add -f -- .dist .js/plugins public/static
+          tree=$(git write-tree)
+          commit=$(git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit-tree "$tree" "${parents[@]}" -m "Publish V3 from $GITHUB_SHA")
+          git push origin "$commit:$ref"

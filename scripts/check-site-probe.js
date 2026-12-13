@@ -116,8 +116,8 @@ try {
   assert.equal((await probe('/premature')).status, 'network_error');
   assert.equal((await probe('not a url')).status, 'invalid_url');
   const entries = siteEntries([
-    { plugin: { id: 'a', name: 'A', lang: 'en', site: `${base}/healthy` } },
-    { plugin: { id: 'b', name: 'B', lang: 'en', site: `${base}/healthy` } },
+    { plugin: { id: 'a', name: 'A', lang: 'en', baseUrl: `${base}/healthy` } },
+    { plugin: { id: 'b', name: 'B', lang: 'en', baseUrl: `${base}/healthy` } },
   ]);
   assert.equal(entries.length, 1);
   assert.equal(entries[0].plugins.length, 2);

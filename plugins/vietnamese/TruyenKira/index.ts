@@ -1,10 +1,17 @@
-import { fetchApi } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  ChapterState,
+  ContentType,
+  ContentWarning,
+  type Context,
+  definePlugin,
+  HomepageType,
+  NekoriEvents,
+  type Values,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { encodeHtmlEntities } from '@nekori/utils';
-
-import { Plugin } from '@/types/plugin';
 
 import filters from './filters';
 
@@ -53,226 +60,200 @@ type ChapterContentResponse = {
   chapter_name?: string;
 };
 
-class TruyenKiraPlugin extends NekoriBasePlugin {
-  id = 'truyenkira.vn';
-  name = 'TruyenKira';
-  site = SITE;
-  icon = 'icon.png';
-  version = '1.0.1';
-  customCSS = 'style.css';
-  customJS = 'index.js';
-  contentType = ContentType.MIXED;
-  contentWarning = ContentWarning.SAFE;
-  filters = filters;
-
-  private readonly requestHeaders = {
-    Accept: 'application/json',
-    Referer: SITE + '/',
-    Origin: SITE,
-  };
-
-  private async fetchJson<T>(url: string): Promise<T> {
-    const res = await fetchApi(url, { headers: this.requestHeaders });
-    if (!res.ok) {
-      throw new Error(`Request failed ${res.status}: ${url}`);
-    }
-    return (await res.json()) as T;
+const requestHeaders = {
+  Accept: 'application/json',
+  Referer: SITE + '/',
+  Origin: SITE,
+};
+async function fetchJson<T>(ctx: Context, path: string): Promise<T> {
+  const url = API + path;
+  const res = await ctx.fetch(url, { headers: requestHeaders });
+  if (!res.ok) {
+    throw new Error(`Request failed ${res.status}: ${url}`);
   }
-
-  private toNovelItem(c: ComicListItem): Plugin.NovelItem {
-    return {
-      name: c.title,
-      path: `/comics/${c.id}`,
-      cover: c.thumbnail || undefined,
-    };
-  }
-
-  async popularNovels(
-    pageNo: number,
-    {
-      filters: activeFilters,
-      showLatestNovels,
-    }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const sort =
-      activeFilters?.sort?.value ??
-      (showLatestNovels ? 'updated' : this.filters.sort.value);
-    const status = activeFilters?.status?.value ?? this.filters.status.value;
-    const genres = activeFilters?.genres?.value ?? this.filters.genres.value;
-
-    const params = new URLSearchParams({
-      sort: sort || 'updated',
-      status: status || 'all',
-      page: String(pageNo),
-    });
-    if (genres?.length) {
-      params.set('genres', genres.join(','));
-    }
-
-    const data = await this.fetchJson<ComicListResponse>(
-      `${API}/new-comics?${params.toString()}`,
-    );
-    return (data.comics || []).map(c => this.toNovelItem(c));
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const slug = novelPath.replace(/^\/+/, '').replace(/^comics\//, '');
-    const data = await this.fetchJson<ComicDetail>(`${API}/comics/${slug}`);
-
-    const novel: Plugin.SourceNovel = {
-      path: `/comics/${data.id}`,
-      name: data.title,
-      cover: data.thumbnail || undefined,
-      author: data.author?.name || data.authors || '',
-      summary: data.description || '',
-      genres: (data.genres || []).map(g => g.name).join(','),
-      status: this.mapStatus(data.status),
-    };
-
-    if (data.type) {
-      novel.genres = `${data.type === 'novel' ? 'Novel' : 'Manga'}${
-        novel.genres ? ',' + novel.genres : ''
-      }`;
-    }
-
-    // API returns chapters newest-first; group into volumes of 50 like the site
-    const chapters = (data.chapters || [])
-      .slice()
-      .sort((a, b) => a.id - b.id)
-      .map(ch => {
-        const chapterNumber = this.parseChapterNumber(ch.name) ?? ch.id;
-        const volStart =
-          Math.floor((chapterNumber - 1) / CHAPTERS_PER_VOLUME) *
-            CHAPTERS_PER_VOLUME +
-          1;
-        const chapter: Plugin.ChapterItem = {
-          name: ch.name,
-          path: `/chapters/${data.id}/${ch.id}`,
-          chapterNumber,
-          page: `Chương ${volStart} - ${volStart + CHAPTERS_PER_VOLUME - 1}`,
-        };
-        if (ch.unlockAt) {
-          chapter.releaseTime = new Date(ch.unlockAt)
-            .toISOString()
-            .split('T')[0];
-        }
-        return chapter;
-      });
-
-    novel.chapters = chapters;
-    return novel;
-  }
-
-  private parseChapterNumber(name: string): number | null {
-    const m = name.match(/(?:chương|chapter)\s*(\d+(?:\.\d+)?)/i);
-    if (!m) return null;
-    const n = Number(m[1]);
-    return Number.isNaN(n) || n <= 0 ? null : n;
-  }
-
-  private mapStatus(status?: string): string {
-    switch ((status || '').toLowerCase()) {
-      case 'updating':
-      case 'ongoing':
-      case 'đang cập nhật':
-        return NovelStatus.Ongoing;
-      case 'completed':
-      case 'hoàn thành':
-        return NovelStatus.Completed;
-      case 'paused':
-      case 'hiatus':
-        return NovelStatus.OnHiatus;
-      case 'cancelled':
-      case 'dropped':
-        return NovelStatus.Cancelled;
-      default:
-        return NovelStatus.Unknown;
-    }
-  }
-
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const match = chapterPath.match(/\/chapters\/([^/]+)\/(\d+)/);
-    if (!match) {
-      throw new Error('Invalid chapter path: ' + chapterPath);
-    }
-    const [, slug, chapterId] = match;
-    const res = await fetchApi(`${API}/comics/${slug}/chapters/${chapterId}`, {
-      headers: this.requestHeaders,
-    });
-    if (res.status === 401 || res.status === 402 || res.status === 403) {
-      return {
-        state: 'checkpoint',
-        type: 'image',
-        html: `<div><p>Chương này yêu cầu đăng nhập hoặc trả phí trên truyenkira.net.</p></div>`,
-        checkpointMessage: 'Chapter requires login or purchase',
-        noCache: true,
-        noPrefetch: true,
-      };
-    }
-    if (!res.ok) {
-      throw new Error(`Request failed ${res.status}: ${chapterPath}`);
-    }
-    const data = (await res.json()) as ChapterContentResponse;
-
-    if (data.images && data.images.length > 0) {
-      const figures = data.images
-        .sort((a, b) => a.page - b.page)
-        .map(
-          img =>
-            `<figure><img src="${encodeHtmlEntities(
-              img.src,
-            )}" alt="Page ${img.page}" loading="lazy" /></figure>`,
-        )
-        .join('\n');
-      return {
-        state: 'ready',
-        type: 'image',
-        html: `<div class="truyenkira-pages">\n${figures}\n</div>`,
-      };
-    }
-
-    const text = (data.textContent || '').trim();
-    if (!text) {
-      throw new Error('Chapter content is empty or locked.');
-    }
-
-    const paragraphs = text
-      .split(/\n{1,}/)
-      .map(line => line.trim())
-      .filter(Boolean)
-      .map(line => `<p>${encodeHtmlEntities(line)}</p>`)
-      .join('\n');
-
-    return {
-      state: 'ready',
-      type: 'novel',
-      html: `<div>\n${paragraphs}\n</div>`,
-    };
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const params = new URLSearchParams({
-      q: searchTerm,
-      page: String(pageNo),
-    });
-    const data = await this.fetchJson<ComicListResponse>(
-      `${API}/search?${params.toString()}`,
-    );
-    return (data.comics || []).map(c => this.toNovelItem(c));
-  }
-
-  resolveUrl(path: string): string {
-    return SITE + path;
-  }
-
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: SITE + '/',
-    },
-  };
+  return (await res.json()) as T;
 }
 
-export default new TruyenKiraPlugin();
+async function list(
+  ctx: Context,
+  path: string,
+  page: number,
+  options: Record<string, string>,
+) {
+  const params = new URLSearchParams({ ...options, page: String(page) });
+  const data = await fetchJson<ComicListResponse>(ctx, path + '?' + params);
+  const items = (data.comics || []).map(c => ({
+    title: c.title,
+    path: '/comics/' + c.id,
+    cover: c.thumbnail || undefined,
+  }));
+  return { items, hasNextPage: page < data.total_pages };
+}
+
+function parseChapterNumber(name: string): number | null {
+  const m = name.match(/(?:chương|chapter)\s*(\d+(?:\.\d+)?)/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isNaN(n) || n <= 0 ? null : n;
+}
+
+function mapStatus(status?: string) {
+  switch ((status || '').toLowerCase()) {
+    case 'updating':
+    case 'ongoing':
+    case 'đang cập nhật':
+      return WorkStatus.Ongoing;
+    case 'completed':
+    case 'hoàn thành':
+      return WorkStatus.Completed;
+    case 'paused':
+    case 'hiatus':
+      return WorkStatus.OnHiatus;
+    case 'cancelled':
+    case 'dropped':
+      return WorkStatus.Cancelled;
+    default:
+      return WorkStatus.Unknown;
+  }
+}
+function catalog(ctx: Context, page: number, filters: Values) {
+  const { sort, status, genres } = filters;
+  return list(ctx, '/new-comics', page, {
+    sort: String(sort || 'updated'),
+    status: String(status || 'all'),
+    ...(Array.isArray(genres) && genres.length
+      ? { genres: genres.join(',') }
+      : {}),
+  });
+}
+
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'truyenkira.vn',
+    name: 'TruyenKira',
+    baseUrl: SITE,
+    version: '1.1.0',
+    assets: { icon: 'icon.png', customCSS: 'style.css', customJS: 'index.js' },
+    defaultContentType: ContentType.Mixed,
+    contentWarning: ContentWarning.Safe,
+    imageRequestInit: { headers: { Referer: SITE + '/' } },
+    // The former Latest switch used the same 'updated' sort as the default.
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters: () => filters,
+    search({ ctx, page, query, filters }) {
+      if (!query.trim())
+        return Object.keys(filters).length
+          ? catalog(ctx, page, filters)
+          : { items: [], hasNextPage: false };
+      return list(ctx, '/search', page, { q: query });
+    },
+    async details({ ctx, path }) {
+      const slug = path.replace(/^\/+/, '').replace(/^comics\//, '');
+      const data = await fetchJson<ComicDetail>(ctx, '/comics/' + slug);
+      const genres = (data.genres || []).map(g => g.name);
+      if (data.type) genres.unshift(data.type === 'novel' ? 'Novel' : 'Manga');
+      const author = data.author?.name || data.authors;
+      // API returns chapters newest-first; group into volumes of 50 like the site
+      const chapters = (data.chapters || [])
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(ch => {
+          const chapterNumber = parseChapterNumber(ch.name) ?? ch.id;
+          const volStart =
+            Math.floor((chapterNumber - 1) / CHAPTERS_PER_VOLUME) *
+              CHAPTERS_PER_VOLUME +
+            1;
+          const released = Date.parse(ch.unlockAt || '');
+          const chapter: Chapter = {
+            title: ch.name,
+            path: `/chapters/${data.id}/${ch.id}`,
+            number: chapterNumber,
+            page: `Chương ${volStart} - ${volStart + CHAPTERS_PER_VOLUME - 1}`,
+            releasedAt: Number.isFinite(released)
+              ? new Date(released).toISOString()
+              : undefined,
+          };
+          return chapter;
+        });
+      return {
+        path: '/comics/' + data.id,
+        title: data.title,
+        cover: data.thumbnail || undefined,
+        authors: author ? [author] : [],
+        summary: data.description || '',
+        genres,
+        status: mapStatus(data.status),
+        layout: chapters.length ? ChapterLayout.Volume : ChapterLayout.Flat,
+        chapters,
+      };
+    },
+    async chapter({ ctx, path: chapterPath }) {
+      const match = chapterPath.match(/\/chapters\/([^/]+)\/(\d+)/);
+      if (!match) {
+        throw new Error('Invalid chapter path: ' + chapterPath);
+      }
+      const [, slug, chapterId] = match;
+      const res = await ctx.fetch(
+        `${API}/comics/${slug}/chapters/${chapterId}`,
+        {
+          headers: requestHeaders,
+        },
+      );
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
+        return {
+          state: ChapterState.Checkpoint,
+          contentType: ContentType.Image,
+          html: `<div><p>Chương này yêu cầu đăng nhập hoặc trả phí trên truyenkira.net.</p></div>`,
+          message: 'Chapter requires login or purchase',
+          noCache: true,
+          noPrefetch: true,
+        };
+      }
+      if (!res.ok) {
+        throw new Error(`Request failed ${res.status}: ${chapterPath}`);
+      }
+      const data = (await res.json()) as ChapterContentResponse;
+
+      if (data.images && data.images.length > 0) {
+        const figures = data.images
+          .sort((a, b) => a.page - b.page)
+          .map(
+            img =>
+              `<figure><img src="${encodeHtmlEntities(
+                img.src,
+              )}" alt="Page ${img.page}" loading="lazy" /></figure>`,
+          )
+          .join('\n');
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Image,
+          html: `<div class="truyenkira-pages">\n${figures}\n</div>`,
+        };
+      }
+
+      const text = (data.textContent || '').trim();
+      if (!text) {
+        throw new Error('Chapter content is empty or locked.');
+      }
+
+      const paragraphs = text
+        .split(/\n{1,}/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => `<p>${encodeHtmlEntities(line)}</p>`)
+        .join('\n');
+
+      return {
+        state: ChapterState.Ready,
+        contentType: ContentType.Novel,
+        html: `<div>\n${paragraphs}\n</div>`,
+      };
+    },
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      catalog(ctx, page, filters),
+    );
+  },
+);

@@ -1,21 +1,29 @@
-import { fetchApi } from '@libs/fetch';
-import { type Filters, FilterTypes } from '@libs/filterInputs';
 import {
   checkResponse,
   createPluginError,
   PluginError,
 } from '@libs/pluginError';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType } from '@nekori/pluginMetadata';
+import {
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+} from '@nekori/api/plugin';
 import { encodeHtmlEntities } from '@nekori/utils';
-
-import type { Plugin } from '@/types/plugin';
 
 const SITE = 'https://theshortfilmshow.com';
 const API = 'https://api.theshortfilmshow.com/api/v1/home';
 const LIVE_URL = 'https://channel.theshortfilmshow.com/';
-const LIVE: Plugin.NovelItem = {
-  name: 'The Short Film Show 24/7',
+const LIVE: Work = {
+  title: 'The Short Film Show 24/7',
   path: '/live',
 };
 const FILM_ID = /^[a-f0-9]{24}$/;
@@ -42,12 +50,12 @@ function coverUrl(value: unknown): string | undefined {
     : undefined;
 }
 
-function filmItem(film: Film | null): Plugin.NovelItem | undefined {
+function filmItem(film: Film | null): Work | undefined {
   if (typeof film?._id !== 'string' || !FILM_ID.test(film._id)) return;
   const title = film.project?.title;
   if (typeof title !== 'string' || !title.trim()) return;
   return {
-    name: title.trim(),
+    title: title.trim(),
     path: `/film/${film._id}`,
     cover: coverUrl(film.poster?.url) ?? coverUrl(film.banner?.url),
   };
@@ -61,31 +69,12 @@ function filmId(path: string): string {
   return id;
 }
 
-class TheShortFilmShow extends NekoriBasePlugin {
-  id = 'theshortfilmshow.com';
-  name = 'The Short Film Show';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.0.1';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
-
-  filters = {
-    genre: {
-      type: FilterTypes.Picker,
-      label: 'Genre',
-      value: '',
-      options: [
-        { label: 'All', value: '' },
-        { label: 'Live 24/7', value: 'live' },
-        ...GENRES,
-      ],
-    },
-  } satisfies Filters;
+class TheShortFilmShow {
+  constructor(private readonly ctx: Context) {}
 
   private async read<T>(endpoint: string, params: URLSearchParams): Promise<T> {
     const response = checkResponse(
-      await fetchApi(`${API}/${endpoint}?${params}`, {
+      await this.ctx.fetch(`${API}/${endpoint}?${params}`, {
         headers: { Accept: 'application/json' },
       }),
     );
@@ -103,7 +92,7 @@ class TheShortFilmShow extends NekoriBasePlugin {
     if (!Array.isArray(films)) {
       throw createPluginError(PluginError.InvalidResponse);
     }
-    const items = new Map<string, Plugin.NovelItem>();
+    const items = new Map<string, Work>();
     for (const film of films) {
       const item = filmItem(film);
       if (item && !items.has(item.path)) items.set(item.path, item);
@@ -111,19 +100,27 @@ class TheShortFilmShow extends NekoriBasePlugin {
     return [...items.values()];
   }
 
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
     if (!Number.isSafeInteger(pageNo) || pageNo < 1) return [];
-    const genre = this.filters.genre.options.find(
-      option => option.value === options.filters?.genre?.value,
-    )?.value;
-    if (genre === 'live') return pageNo === 1 ? [LIVE] : [];
+    const genre = String(filters.genre || '');
+    if (genre === 'live')
+      return pageNo === 1 &&
+        LIVE.title.toLowerCase().includes(term.toLowerCase())
+        ? [LIVE]
+        : [];
+    if (term) {
+      const params = new URLSearchParams({
+        search: term,
+        page: String(pageNo),
+        limit: '24',
+      });
+      if (genre) params.set('category[]', genre);
+      return this.filmItems(await this.read<(Film | null)[]>('search', params));
+    }
     const params = new URLSearchParams({
       page: String(pageNo),
       limit: '24',
-      type: options.showLatestNovels ? 'newReleases' : 'trending',
+      type: latest ? 'newReleases' : 'trending',
     });
     if (genre) params.set('category[]', genre);
     const { data } = await this.read<{ data?: (Film | null)[] }>(
@@ -131,19 +128,7 @@ class TheShortFilmShow extends NekoriBasePlugin {
       params,
     );
     const items = this.filmItems(data);
-    return !genre && !options.showLatestNovels && pageNo === 1
-      ? [LIVE, ...items]
-      : items;
-  }
-
-  async searchNovels(searchTerm: string, pageNo: number) {
-    const search = searchTerm.trim();
-    if (!Number.isSafeInteger(pageNo) || pageNo < 1 || !search) return [];
-    const films = await this.read<(Film | null)[]>(
-      'search',
-      new URLSearchParams({ search, page: String(pageNo), limit: '24' }),
-    );
-    return this.filmItems(films);
+    return !genre && !latest && pageNo === 1 ? [LIVE, ...items] : items;
   }
 
   resolveUrl(path: string) {
@@ -152,12 +137,13 @@ class TheShortFilmShow extends NekoriBasePlugin {
     return `${SITE}/film/short-film/${filmId(path)}`;
   }
 
-  async parseNovel(path: string): Promise<Plugin.SourceNovel> {
+  async details(path: string): Promise<Details> {
     if (path === LIVE.path) {
       return {
+        layout: ChapterLayout.Flat,
         ...LIVE,
         summary: 'Independent short films, live 24/7 with ads.',
-        chapters: [{ name: 'Watch live', path }],
+        chapters: [{ title: 'Watch live', path }],
       };
     }
     const film = await this.read<Film>(
@@ -169,25 +155,27 @@ class TheShortFilmShow extends NekoriBasePlugin {
       throw createPluginError(PluginError.InvalidResponse);
     const genres = film.project?.genres;
     return {
+      layout: ChapterLayout.Flat,
       ...item,
       summary: film.project?.synopsis,
       genres: Array.isArray(genres)
-        ? genres
-            .map(genre => genre?.name)
-            .filter(Boolean)
-            .join(',') || undefined
-        : undefined,
-      chapters: [{ name: 'Watch on the official site', path }],
+        ? genres.flatMap(genre => (genre?.name ? [genre.name] : []))
+        : [],
+      chapters: [{ title: 'Watch on the official site', path }],
     };
   }
 
-  async parseChapter(path: string): Promise<Plugin.ChapterContent> {
+  async chapter(path: string): Promise<ChapterResult> {
     const url = encodeHtmlEntities(this.resolveUrl(path));
-    const policy = { type: 'video', noCache: true, noPrefetch: true } as const;
+    const policy = {
+      contentType: ContentType.Video,
+      noCache: true,
+      noPrefetch: true,
+    } as const;
     if (path === LIVE.path) {
       return {
         ...policy,
-        state: 'ready',
+        state: ChapterState.Ready,
         html: [
           '<meta name="nekori-video-mode" content="direct">',
           '<meta name="nekori-video-type" content="iframe">',
@@ -200,11 +188,68 @@ class TheShortFilmShow extends NekoriBasePlugin {
     const message = 'On-demand films play on the official site.';
     return {
       ...policy,
-      state: 'checkpoint',
-      checkpointMessage: message,
+      state: ChapterState.Checkpoint,
+      message,
       html: `<p>${message}</p><p><a href="${url}">Watch on The Short Film Show</a></p>`,
     };
   }
 }
 
-export default new TheShortFilmShow();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  const items = await new TheShortFilmShow(ctx).browse(
+    page,
+    filters,
+    query.trim(),
+    latest,
+  );
+  return { items, hasNextPage: items.some(item => item.path !== LIVE.path) };
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'theshortfilmshow.com',
+    name: 'The Short Film Show',
+    version: '1.1.0',
+    baseUrl: SITE,
+    assets: { icon: 'icon.png' },
+    defaultContentType: ContentType.Video,
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'genre',
+          label: 'Genre',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: 'All', value: '' },
+            { label: 'Live 24/7', value: 'live' },
+            ...GENRES,
+          ],
+        },
+      ];
+    },
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new TheShortFilmShow(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new TheShortFilmShow(ctx).chapter(path),
+    resolveUrl: ({ ctx, path }) => new TheShortFilmShow(ctx).resolveUrl(path),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

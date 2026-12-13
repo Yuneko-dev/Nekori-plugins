@@ -2,27 +2,23 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 const ALLOWED_CHANNELS = [
   'fetch:request',
+  'fetch:abort',
   'cloudflare:solve',
   'cloudflare:solve-turnstile',
   'cookie:set',
   'cookie:get',
-  'cookie:set-from-response',
   'cookie:flush',
-  'cookie:remove-session',
-  'storage:init',
-  'storage:set',
-  'storage:get',
-  'storage:delete',
-  'storage:get-all-keys',
-  'storage:clear-all',
   'settings:get',
   'settings:set',
   'settings:get-user-agent',
   'preview:open',
+  'webview:open',
+  'webview:command',
+  'webview:close',
 ] as const;
 
 // Main -> renderer pushes the renderer is allowed to subscribe to.
-const ALLOWED_EVENTS = ['preview:webstorage', 'preview:refetch'] as const;
+const ALLOWED_EVENTS = ['preview:refetch', 'webview:closed'] as const;
 
 contextBridge.exposeInMainWorld('electronAPI', {
   invoke: (channel: string, ...args: unknown[]) => {

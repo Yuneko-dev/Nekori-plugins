@@ -1,2 +1,2 @@
-import '../../../public/static/novel-reader/index.js';
+import '@nekori/reader';
 export {};

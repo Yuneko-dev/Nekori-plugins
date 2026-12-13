@@ -1,18 +1,20 @@
-import { resolvePluginAssets } from '@/lib/plugin-asset-paths';
-import type { Plugin } from '@/types/plugin';
+import type { DevEntry } from '@/lib/v3-host';
 
-const pluginModules = import.meta.glob<Plugin.PluginSource>(
-  ['/plugins/*/*/index.ts', '!/plugins/*/broken_*/**', '!/plugins/multisrc/**'],
-  {
-    eager: true,
-    import: 'default',
-  },
-);
+const indexes = import.meta.glob<DevEntry[]>('/.js/entries.json', {
+  eager: true,
+  import: 'default',
+});
+const bundles = import.meta.glob<string>('/.js/plugins/*/*.js', {
+  query: '?raw',
+  import: 'default',
+});
 
-const plugins = Object.entries(pluginModules)
-  .sort(([firstPath], [secondPath]) =>
-    firstPath < secondPath ? -1 : firstPath > secondPath ? 1 : 0,
-  )
-  .map(([, plugin]) => resolvePluginAssets(plugin));
+export async function readBundle(entry: DevEntry): Promise<string> {
+  // Vite may omit the root slash for dot-prefixed directories on Windows.
+  const read = bundles[entry.entry] ?? bundles[entry.entry.slice(1)];
+  if (!read) throw new Error('Compiled plugin missing: ' + entry.entry);
+  return read();
+}
 
+const plugins = Object.values(indexes)[0] ?? [];
 export default plugins;

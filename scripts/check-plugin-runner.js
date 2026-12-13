@@ -40,27 +40,28 @@ const server = http.createServer((request, response) => {
 });
 
 async function main() {
-  await buildPlugins();
+  if (!process.env.NEKORI_SKIP_BUILD) await buildPlugins();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   await runCase('valid', `http://127.0.0.1:${port}/redirect.m3u`, result => {
     const expected = [
-      'popularNovels',
-      'searchNovels',
-      'parseNovel',
-      'parseChapter',
+      'homepage',
+      'homepageAction',
+      'search',
+      'details',
+      'chapter',
     ];
     for (const method of expected) assertStatus(result, method, 'passed');
-    assertStatus(result, 'resolveUrl:novel', 'passed');
+    assertStatus(result, 'resolveUrl:work', 'passed');
     assertStatus(result, 'resolveUrl:chapter', 'passed');
     if (result.status !== 'passed')
       throw new Error(`valid case overall status: ${result.status}`);
-    assert.ok(result.methods.find(m => m.method === 'searchNovels').args);
+    assert.ok(result.methods.find(m => m.method === 'search').args);
   });
   await runCase('empty', `http://127.0.0.1:${port}/empty.m3u`, result => {
     if (result.status === 'passed')
       throw new Error('empty playlist unexpectedly passed');
-    assertStatus(result, 'popularNovels', 'empty');
+    assertStatus(result, 'homepageAction', 'empty');
   });
   await runCase(
     'malformed',
@@ -76,47 +77,39 @@ async function main() {
   const argsPath = path.join(tempDir, 'args.json');
   const novelPath =
     '/m3u?url=https%3A%2F%2Fexample.com%2Fvideo.m3u8&name=Debug';
-  fs.writeFileSync(argsPath, '\uFEFF' + JSON.stringify([novelPath]));
+  fs.writeFileSync(argsPath, '\uFEFF' + JSON.stringify([{ path: novelPath }]));
   await runCase(
     'direct',
     `http://127.0.0.1:${port}/valid.m3u`,
     result => {
       assert.equal(result.mode, 'single_method');
       assert.equal(result.methods.length, 1);
-      assertStatus(result, 'parseNovel', 'passed');
-      assert.deepEqual(result.methods[0].args, [novelPath]);
+      assertStatus(result, 'details', 'passed');
+      assert.deepEqual(result.methods[0].args, [{ path: novelPath }]);
     },
-    ['--method', 'parseNovel', '--args-file', argsPath, '--debug'],
+    ['--method', 'details', '--args-file', argsPath, '--debug'],
     0,
   );
   await runCase(
     'direct-error',
     `http://127.0.0.1:${port}/valid.m3u`,
     result => {
-      assertStatus(result, 'parseNovel', 'failed');
+      assertStatus(result, 'details', 'failed');
       assert.ok(result.methods[0].stack);
       assert.ok(!JSON.stringify(result).includes('regression-secret'));
     },
     [
       '--method',
-      'parseNovel',
+      'details',
       '--args',
-      '["/invalid?token=regression-secret"]',
+      '[{"path":"/invalid?token=regression-secret"}]',
       '--debug',
     ],
     1,
   );
   const invalidArgsCode = await runProcess(
     process.execPath,
-    [
-      pluginScript,
-      '--plugin',
-      pluginId,
-      '--method',
-      'parseNovel',
-      '--args',
-      '{}',
-    ],
+    [pluginScript, '--plugin', pluginId, '--method', 'details', '--args', '{}'],
     true,
   );
   assert.equal(invalidArgsCode, 1);
@@ -128,12 +121,16 @@ async function main() {
     ),
     1,
   );
+  fs.writeFileSync(
+    argsPath,
+    JSON.stringify([{ path: novelPath, work: novelPath }]),
+  );
   await runCase(
     'direct-chapter',
     `http://127.0.0.1:${port}/valid.m3u`,
     result => {
-      assertStatus(result, 'parseChapter', 'passed');
-      assert.equal(result.methods[0].result.type, 'video');
+      assertStatus(result, 'chapter', 'passed');
+      assert.equal(result.methods[0].result.contentType, 'video');
       assert.equal(result.methods[0].result.state, 'ready');
       assert.equal(result.methods[0].result.noCache, true);
       assert.equal(result.methods[0].result.noPrefetch, true);
@@ -141,7 +138,7 @@ async function main() {
       assert.ok(result.methods[0].result.html.length > 0);
       assert.ok(!JSON.stringify(result.methods[0].result).includes('<meta'));
     },
-    ['--method', 'parseChapter', '--args-file', argsPath, '--debug'],
+    ['--method', 'chapter', '--args-file', argsPath, '--debug'],
     0,
   );
   await runCase(
@@ -149,9 +146,9 @@ async function main() {
     `http://127.0.0.1:${port}/empty.m3u`,
     result => {
       assert.equal(result.mode, 'single_method');
-      assertStatus(result, 'searchNovels', 'empty');
+      assertStatus(result, 'search', 'empty');
     },
-    ['--method', 'searchNovels', '--args', '["missing",1]'],
+    ['--method', 'search', '--args', '[{"query":"missing","page":1}]'],
     1,
   );
   console.log(
@@ -200,7 +197,12 @@ async function runCase(
     throw new Error(`${name}: checker did not write a report`);
   const report = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
   const result = report.results?.[0];
-  if (!result) throw new Error(`${name}: report has no plugin result`);
+  if (!result || result.reason)
+    throw new Error(
+      `${name}: ${result?.reason || report.reason || 'missing checker result'}`,
+    );
+  if (result.methods[0]?.method === 'load')
+    throw new Error(result.methods[0].reason);
   validate(result);
   if (exitCode !== expectedCode)
     throw new Error(`${name}: unexpected exit code ${exitCode}`);

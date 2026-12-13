@@ -1,6 +1,5 @@
-import type { Plugin } from '@/types/plugin';
+import type { ChapterResult } from '@nekori/api/plugin';
 
-import { requireReadyChapter } from './chapter-content';
 import { isPluginError, PluginError } from './pluginError';
 
 export type CheckStatus =
@@ -24,72 +23,20 @@ export type MethodCheck = {
   stack?: string;
 };
 
-export function validateNovelList(value: unknown): Plugin.NovelItem[] {
-  if (!Array.isArray(value)) throw new Error('expected an array of novels');
-  for (const novel of value) {
-    if (!isText(novel?.name) || !isText(novel?.path)) {
-      throw new Error('novel items require name and path strings');
-    }
-  }
-  return value as Plugin.NovelItem[];
-}
-
-export function validateNovel(value: unknown): Plugin.SourceNovel & {
-  totalPages?: number;
-  content?: string;
-} {
-  if (!value || typeof value !== 'object')
-    throw new Error('expected a novel object');
-  const novel = value as Record<string, unknown>;
-  if (!isText(novel.name) || !isText(novel.path)) {
-    throw new Error('novel requires name and path strings');
-  }
-  if ('chapters' in novel) {
-    if (!Array.isArray(novel.chapters))
-      throw new Error('novel chapters must be an array');
-    for (const chapter of novel.chapters) {
-      if (!isText(chapter?.name) || !isText(chapter?.path)) {
-        throw new Error('chapter items require name and path strings');
-      }
-    }
-  }
+// The SDK validates V3 result shapes. Treat checkpoints and challenge HTML as
+// blocked checks rather than successful chapter fetches. A document-start producer
+// is a valid fetch result; this checker does not prove the produced DOM is readable.
+export function validateChapter(input: unknown): string {
+  if (!input || typeof input !== 'object')
+    throw new Error('Expected a V3 chapter');
+  const chapter = input as ChapterResult;
+  if (chapter.state === 'checkpoint')
+    throw new Error('CHECK_BLOCKED ' + chapter.message);
+  const value = chapter.html ?? '';
   if (
-    'totalPages' in novel &&
-    (!Number.isInteger(novel.totalPages) || Number(novel.totalPages) < 1)
-  ) {
-    throw new Error('totalPages must be a positive integer');
-  }
-  if ('content' in novel && !isText(novel.content)) {
-    throw new Error('novel content must be a string');
-  }
-  return value as Plugin.SourceNovel & {
-    totalPages?: number;
-    content?: string;
-  };
-}
-
-export function validatePage(value: unknown): Plugin.SourcePage {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !Array.isArray((value as any).chapters)
-  ) {
-    throw new Error('page requires a chapters array');
-  }
-  validateNovel({
-    name: 'page',
-    path: 'page',
-    chapters: (value as any).chapters,
-  });
-  return value as Plugin.SourcePage;
-}
-
-export function validateChapter(
-  input: unknown,
-  isNekoriPlugin?: boolean,
-): string {
-  const value = requireReadyChapter(input, isNekoriPlugin);
-  if (!isText(value) || !value.trim())
+    chapter.state !== 'ready' ||
+    (!value.trim() && !chapter.injectDocumentStartJavaScript?.trim())
+  )
     throw new Error('chapter content is empty');
   if (
     /<title[^>]*>[^<]*(?:just a moment|attention required)[^<]*<\/title>|<(?:script|iframe)[^>]+(?:\/cdn-cgi\/challenge-platform\/|challenges\.cloudflare\.com)/i.test(
@@ -188,8 +135,4 @@ function redactText(value: string): string {
       '$1[redacted]',
     )
     .replace(/(Bearer\s+)[^\s]+/gi, '$1[redacted]');
-}
-
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
 }

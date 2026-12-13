@@ -13,11 +13,14 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [tailwindcss(), nodePolyfills(), react({ devTarget: 'es2020' })],
   resolve: {
+    // The linked SDK's imports also use the renderer's shims.
+    dedupe: ['vite-plugin-node-polyfills'],
     alias: {
       '@': path.resolve(dirname, './src'),
       '@plugins': path.resolve(dirname, './plugins'),
       '@libs': path.resolve(dirname, './src/libs'),
-      '@nekori': path.resolve(dirname, './src/nekori'),
+      '@nekori/utils': path.resolve(dirname, './src/nekori/utils.ts'),
+      '@nekori/aes': path.resolve(dirname, './src/nekori/aes.ts'),
     },
   },
 });

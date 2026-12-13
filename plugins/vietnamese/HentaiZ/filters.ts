@@ -1,4 +1,4 @@
-import { type Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
 const genreOptions: { label: string; value: string }[] = [
   { label: '3D', value: '3d' },
@@ -311,21 +311,23 @@ const yearOptions: { label: string; value: string }[] = [
   { label: '1994', value: '1994' },
 ];
 
-export default {
-  sort: {
-    type: FilterTypes.Picker,
+export default [
+  {
+    key: 'sort',
+    type: InputType.Picker,
     label: 'Sắp xếp',
-    value: 'publishedAt_desc',
+    defaultValue: 'publishedAt_desc',
     options: [
       { label: 'Mới nhất', value: 'publishedAt_desc' },
       { label: 'Xem nhiều', value: 'views_desc' },
       { label: 'Tên A-Z', value: 'title_asc' },
     ],
   },
-  animationType: {
-    type: FilterTypes.Picker,
+  {
+    key: 'animationType',
+    type: InputType.Picker,
     label: 'Loại phim',
-    value: 'ALL',
+    defaultValue: 'ALL',
     options: [
       { label: 'Tất cả', value: 'ALL' },
       { label: 'Hentai 2D', value: 'TWO_D' },
@@ -333,48 +335,54 @@ export default {
       { label: 'Hentai Motion', value: 'MOTION' },
     ],
   },
-  contentRating: {
-    type: FilterTypes.Picker,
+  {
+    key: 'contentRating',
+    type: InputType.Picker,
     label: 'Kiểm duyệt',
-    value: 'ALL',
+    defaultValue: 'ALL',
     options: [
       { label: 'Tất cả', value: 'ALL' },
       { label: 'Có che', value: 'CENSORED' },
       { label: 'Không che', value: 'UNCENSORED' },
     ],
   },
-  isTrailer: {
-    type: FilterTypes.Picker,
+  {
+    key: 'isTrailer',
+    type: InputType.Picker,
     label: 'Loại nội dung',
-    value: 'ALL',
+    defaultValue: 'ALL',
     options: [
       { label: 'Tất cả', value: 'ALL' },
       { label: 'Phim đầy đủ', value: 'false' },
       { label: 'Trailer', value: 'true' },
     ],
   },
-  genres: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'genres',
+    type: InputType.Checkbox,
     label: 'Thể loại',
-    value: [],
+    defaultValue: [],
     options: genreOptions,
   },
-  excludeGenres: {
-    type: FilterTypes.CheckboxGroup,
+  {
+    key: 'excludeGenres',
+    type: InputType.Checkbox,
     label: 'Loại trừ',
-    value: [],
+    defaultValue: [],
     options: genreOptions,
   },
-  studios: {
-    type: FilterTypes.Picker,
+  {
+    key: 'studios',
+    type: InputType.Picker,
     label: 'Hãng phim',
-    value: 'ALL',
+    defaultValue: 'ALL',
     options: studioOptions,
   },
-  year: {
-    type: FilterTypes.Picker,
+  {
+    key: 'year',
+    type: InputType.Picker,
     label: 'Năm',
-    value: 'ALL',
+    defaultValue: 'ALL',
     options: yearOptions,
   },
-} satisfies Filters;
+] satisfies FilterNode[];

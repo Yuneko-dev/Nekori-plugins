@@ -1,5 +1,4 @@
-import { gcm } from '@libs/aes';
-import { fetchApi } from '@libs/fetch';
+import { gcm } from '@nekori/aes';
 import { Buffer } from '@nekori/utils';
 
 import { ChapterDocument, NovelAsset, NovelReaderConfig } from './interface';
@@ -95,6 +94,7 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
 export async function openChapter(
   site: string,
   config: NovelReaderConfig,
+  fetchApi: typeof fetch,
 ): Promise<ChapterDocument> {
   const response = await fetchApi(`${site}${config.contentUrl}`);
   if (!response.ok) {
@@ -129,6 +129,7 @@ export async function decryptImage(
   site: string,
   config: NovelReaderConfig,
   asset: NovelAsset,
+  fetchApi: typeof fetch,
 ): Promise<string> {
   const response = await fetchApi(
     `${site}${config.assetBaseUrl}${encodeURIComponent(String(asset.id))}.bin?t=${encodeURIComponent(String(config.assetCacheToken))}`,

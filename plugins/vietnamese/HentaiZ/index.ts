@@ -1,9 +1,20 @@
-import { fetchApi } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { storage } from '@libs/storage';
 import { ctr } from '@nekori/aes';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType, ContentWarning } from '@nekori/pluginMetadata';
+import {
+  type Chapter,
+  ChapterLayout,
+  ChapterState,
+  ContentType,
+  ContentWarning,
+  type Context,
+  definePlugin,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type SettingNode,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import {
   Buffer,
   decodeHtmlEntities,
@@ -11,9 +22,7 @@ import {
   NodeCrypto,
 } from '@nekori/utils';
 
-import { Plugin } from '@/types/plugin';
-
-import filters from './filters';
+import filterFields from './filters';
 
 const SITE = 'https://hentaiz.foo';
 const STORAGE_URL = 'https://storage.haiten.org';
@@ -42,9 +51,12 @@ type VideoData = {
  * Fetch + decrypt the mimix payload (AES-256-CTR, key = sha256(videoId)).
  * The response body is `<iv-hex>:<ciphertext-hex>`.
  */
-async function decryptVideoData(videoId: string): Promise<VideoData | null> {
+async function decryptVideoData(
+  ctx: Context,
+  videoId: string,
+): Promise<VideoData | null> {
   try {
-    const res = await fetchApi(MIMIX_API + videoId, {
+    const res = await ctx.fetch(MIMIX_API + videoId, {
       headers: { Referer: EMBED_ORIGIN + '/' },
     });
     if (!res.ok) {
@@ -147,8 +159,8 @@ function decodeSvelteData(data: any[]): any {
   return resolve(0);
 }
 
-async function fetchSvelteData(url: string): Promise<any> {
-  const res = await fetchApi(url);
+async function fetchSvelteData(ctx: Context, url: string): Promise<any> {
+  const res = await ctx.fetch(url);
   if (!res.ok) return null;
   const json = await res.json();
   const pageNode = json?.nodes?.[2];
@@ -178,16 +190,17 @@ function normalizePath(path: string): string {
  *   site redeploys mid-TTL and the cached hash starts returning 404.
  */
 async function resolveRemoteHash(
+  ctx: Context,
   slug: string,
   forceRefresh = false,
 ): Promise<string | null> {
   if (!forceRefresh) {
-    const cached = storage.get(REMOTE_HASH_KEY);
+    const cached = ctx.storage.get(REMOTE_HASH_KEY);
     if (cached) return cached as string;
   }
 
   const getText = async (url: string) => {
-    const r = await fetchApi(url);
+    const r = await ctx.fetch(url);
     return r.ok ? await r.text() : '';
   };
 
@@ -198,7 +211,7 @@ async function resolveRemoteHash(
     // Fast path: hash occasionally appears inline.
     const inline = html.match(/_app\/remote\/([a-z0-9]{5,12})\//i);
     if (inline) {
-      storage.set(REMOTE_HASH_KEY, inline[1], REMOTE_HASH_TTL);
+      ctx.storage.set(REMOTE_HASH_KEY, inline[1], Date.now() + REMOTE_HASH_TTL);
       return inline[1];
     }
 
@@ -235,7 +248,7 @@ async function resolveRemoteHash(
 
       const hit = code.match(/([a-z0-9]{5,12})\/getEpisodeEmbedUrl/i);
       if (hit) {
-        storage.set(REMOTE_HASH_KEY, hit[1], REMOTE_HASH_TTL);
+        ctx.storage.set(REMOTE_HASH_KEY, hit[1], Date.now() + REMOTE_HASH_TTL);
         return hit[1];
       }
 
@@ -260,6 +273,7 @@ async function resolveRemoteHash(
  * hash (404) apart from a genuine empty result.
  */
 async function callRemote(
+  ctx: Context,
   hash: string,
   fnName: string,
   args: Record<string, unknown>,
@@ -277,7 +291,7 @@ async function callRemote(
   const payload = Buffer.from(JSON.stringify(encoded)).toString('base64');
   const url = `${SITE}/_app/remote/${hash}/${fnName}?payload=${encodeURIComponent(payload)}`;
 
-  const res = await fetchApi(url, {
+  const res = await ctx.fetch(url, {
     headers: {
       'Referer': `${SITE}/watch/${slug}`,
       'x-sveltekit-pathname': `/watch/${slug}`,
@@ -314,477 +328,448 @@ async function callRemote(
  * cached value, re-resolve from the live page and replay the call once.
  */
 async function callRemoteWithRetry(
+  ctx: Context,
   fnName: string,
   args: Record<string, unknown>,
   slug: string,
 ): Promise<any> {
-  const hash = await resolveRemoteHash(slug);
+  const hash = await resolveRemoteHash(ctx, slug);
   if (!hash) {
     console.error('[HTZ] could not resolve remote hash');
     return null;
   }
 
-  const first = await callRemote(hash, fnName, args, slug);
+  const first = await callRemote(ctx, hash, fnName, args, slug);
   if (first.data) return first.data;
 
   // 2xx with no data means the call really did return nothing -> don't retry.
   if (first.status >= 200 && first.status < 300) return null;
 
   console.log(`[HTZ] hash "${hash}" looks stale (${first.status}), refreshing`);
-  storage.delete(REMOTE_HASH_KEY);
+  ctx.storage.delete(REMOTE_HASH_KEY);
 
-  const fresh = await resolveRemoteHash(slug, true);
+  const fresh = await resolveRemoteHash(ctx, slug, true);
   if (!fresh || fresh === hash) return null;
 
-  const second = await callRemote(fresh, fnName, args, slug);
+  const second = await callRemote(ctx, fresh, fnName, args, slug);
   return second.data;
 }
 
-class HentaiZPlugin extends NekoriBasePlugin {
-  id = 'hentaiz';
-  name = 'HentaiZ';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.1.5';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
-  contentWarning = ContentWarning.NSFW;
+const settings = [
+  {
+    key: 'enableEmbed',
+    defaultValue: false,
+    label: 'Bật embed',
+    type: InputType.Switch,
+  },
+] satisfies SettingNode[];
 
-  customJS = 'player.js';
+function buildBrowseUrl(
+  page: number,
+  filterVals: {
+    sort: string;
+    animationType: string;
+    contentRating: string;
+    isTrailer: string;
+    genres: string[];
+    excludeGenres: string[];
+    studios: string;
+    year: string;
+  },
+  searchTerm?: string,
+): string {
+  const params = new URLSearchParams();
+  if (searchTerm) params.set('q', searchTerm);
+  params.set('sort', filterVals.sort);
+  params.set('page', String(page));
+  params.set('limit', '24');
+  params.set('animationType', filterVals.animationType);
+  params.set('contentRating', filterVals.contentRating);
+  params.set('isTrailer', filterVals.isTrailer);
+  params.set('year', filterVals.year);
 
-  imageRequestInit: Plugin.ImageRequestInit = {
-    headers: {
-      Referer: SITE + '/',
-    },
-  };
-
-  pluginSettings: Plugin.PluginSettings = {
-    enableEmbed: {
-      value: false,
-      label: 'Bật embed',
-      type: 'Switch',
-    },
-  };
-
-  get enableEmbed() {
-    return storage.get('enableEmbed') as boolean;
+  if (filterVals.genres.length > 0) {
+    params.set('genres', ',' + filterVals.genres.join(','));
+  }
+  if (filterVals.excludeGenres.length > 0) {
+    params.set('excludeGenres', ',' + filterVals.excludeGenres.join(','));
+  }
+  if (filterVals.studios && filterVals.studios !== 'ALL') {
+    params.set('studios', ',' + filterVals.studios);
   }
 
-  filters = filters;
+  return `${SITE}/browse/__data.json?${params.toString()}`;
+}
 
-  // ---------- helpers ----------
-
-  private buildBrowseUrl(
-    page: number,
-    filterVals: {
-      sort: string;
-      animationType: string;
-      contentRating: string;
-      isTrailer: string;
-      genres: string[];
-      excludeGenres: string[];
-      studios: string;
-      year: string;
-    },
-    searchTerm?: string,
-  ): string {
-    const params = new URLSearchParams();
-    if (searchTerm) params.set('q', searchTerm);
-    params.set('sort', filterVals.sort);
-    params.set('page', String(page));
-    params.set('limit', '24');
-    params.set('animationType', filterVals.animationType);
-    params.set('contentRating', filterVals.contentRating);
-    params.set('isTrailer', filterVals.isTrailer);
-    params.set('year', filterVals.year);
-
-    if (filterVals.genres.length > 0) {
-      params.set('genres', ',' + filterVals.genres.join(','));
-    }
-    if (filterVals.excludeGenres.length > 0) {
-      params.set('excludeGenres', ',' + filterVals.excludeGenres.join(','));
-    }
-    if (filterVals.studios && filterVals.studios !== 'ALL') {
-      params.set('studios', ',' + filterVals.studios);
-    }
-
-    return `${SITE}/browse/__data.json?${params.toString()}`;
-  }
-
-  private parseBrowseData(data: any): Plugin.NovelItem[] {
-    if (!data?.episodes) return [];
-    const novels: Plugin.NovelItem[] = [];
-    for (const ep of data.episodes) {
-      if (!ep?.slug || !ep?.title) continue;
-      const cover = ep.posterImage?.filePath
-        ? STORAGE_URL + ep.posterImage.filePath
-        : ep.backdropImage?.filePath
-          ? STORAGE_URL + ep.backdropImage.filePath
-          : undefined;
-
-      novels.push({
-        name: ep.title,
-        path: '/watch/' + ep.slug,
-        cover,
-      });
-    }
-    return novels;
-  }
-
-  // ---------- popularNovels ----------
-
-  async popularNovels(
-    pageNo: number,
-    {
-      filters,
-      showLatestNovels,
-    }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const url = this.buildBrowseUrl(pageNo, {
-      sort:
-        (showLatestNovels ? 'publishedAt_desc' : filters?.sort?.value) ||
-        'publishedAt_desc',
-      animationType: filters?.animationType?.value || 'ALL',
-      contentRating: filters?.contentRating?.value || 'ALL',
-      isTrailer: filters?.isTrailer?.value || 'ALL',
-      genres: (filters?.genres?.value as string[]) || [],
-      excludeGenres: (filters?.excludeGenres?.value as string[]) || [],
-      studios: (filters?.studios?.value as string) || 'ALL',
-      year: filters?.year?.value || 'ALL',
-    });
-
-    const data = await fetchSvelteData(url);
-    return this.parseBrowseData(data);
-  }
-
-  // ---------- searchNovels ----------
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const url = this.buildBrowseUrl(
-      pageNo,
-      {
-        sort: 'publishedAt_desc',
-        animationType: 'ALL',
-        contentRating: 'ALL',
-        isTrailer: 'ALL',
-        genres: [],
-        excludeGenres: [],
-        studios: 'ALL',
-        year: 'ALL',
-      },
-      searchTerm,
-    );
-
-    const data = await fetchSvelteData(url);
-    return this.parseBrowseData(data);
-  }
-
-  // ---------- parseNovel ----------
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const slug = novelPath.replace('/watch/', '');
-    const dataUrl = `${SITE}/watch/${slug}/__data.json`;
-    const data = await fetchSvelteData(dataUrl);
-
-    const novel: Plugin.SourceNovel = {
-      path: novelPath,
-      name: '',
-    };
-
-    if (!data?.episode) throw new Error('Không lấy được dữ liệu truyện');
-
-    const ep = data.episode;
-    novel.name = ep.title || '';
-    novel.summary = ep.description
-      ? decodeHtmlEntities(
-          (ep.description as string)
-            .replace(/<br\s*\/?>/gi, '\n')
-            .replace(/<[^>]+>/g, ''),
-        )
-      : '';
-
-    // Detail endpoint has no images; cover is fetched from browse data below
-    novel.cover = ep.posterImage?.filePath
+function parseBrowseData(data: any): Work[] {
+  if (!data?.episodes) return [];
+  const novels: Work[] = [];
+  for (const ep of data.episodes) {
+    if (!ep?.slug || !ep?.title) continue;
+    const cover = ep.posterImage?.filePath
       ? STORAGE_URL + ep.posterImage.filePath
       : ep.backdropImage?.filePath
         ? STORAGE_URL + ep.backdropImage.filePath
         : undefined;
 
-    if (ep.genres && Array.isArray(ep.genres)) {
-      novel.genres = ep.genres
-        .map((g: any) => g?.genre?.name)
-        .filter(Boolean)
-        .join(', ');
-    }
-
-    if (ep.studios && Array.isArray(ep.studios)) {
-      novel.author = ep.studios
-        .map((s: any) => s?.studio?.name)
-        .filter(Boolean)
-        .join(', ');
-    }
-
-    if (ep.contentRating) {
-      novel.artist = ep.contentRating;
-    }
-
-    novel.status = NovelStatus.Completed;
-
-    // Fetch all episodes of the same series via the `getSeriesEpisodes`
-    // remote function (authoritative), falling back to a title search.
-    const chapters: Plugin.ChapterItem[] = [];
-    const seriesTitle = ep.title || '';
-
-    let seriesEps: any[] = [];
-
-    const series = await callRemoteWithRetry(
-      'getSeriesEpisodes',
-      { currentSlug: slug },
-      slug,
-    );
-    if (Array.isArray(series?.episodes)) seriesEps = series.episodes;
-
-    if (seriesEps.length === 0 && seriesTitle) {
-      const searchUrl = this.buildBrowseUrl(
-        1,
-        {
-          sort: 'publishedAt_desc',
-          animationType: 'ALL',
-          contentRating: 'ALL',
-          isTrailer: 'ALL',
-          genres: [],
-          excludeGenres: [],
-          studios: 'ALL',
-          year: 'ALL',
-        },
-        seriesTitle,
-      );
-
-      const browseData = await fetchSvelteData(searchUrl);
-      if (Array.isArray(browseData?.episodes)) {
-        seriesEps = browseData.episodes.filter(
-          (e: any) => e?.title === seriesTitle,
-        );
-      }
-    }
-
-    if (seriesEps.length > 0) {
-      // Detail endpoint may not carry images; take them from the list instead
-      if (!novel.cover) {
-        const firstEp = seriesEps[0];
-        if (firstEp.backdropImage?.filePath) {
-          novel.cover = STORAGE_URL + firstEp.backdropImage.filePath;
-        } else if (firstEp.posterImage?.filePath) {
-          novel.cover = STORAGE_URL + firstEp.posterImage.filePath;
-        }
-      }
-
-      seriesEps
-        .filter((e: any) => e?.slug)
-        .sort(
-          (a: any, b: any) => (a.episodeNumber || 0) - (b.episodeNumber || 0),
-        )
-        .forEach((e: any) => {
-          chapters.push({
-            name: `Tập ${e.episodeNumber || 1}`,
-            path: '/watch/' + e.slug,
-            chapterNumber: e.episodeNumber || 1,
-          });
-        });
-    }
-
-    // Fallback: if search found nothing, add current episode
-    if (chapters.length === 0) {
-      const numMatch = slug.match(/-(\d+)$/);
-      const epNum = numMatch ? parseInt(numMatch[1]) : 1;
-      chapters.push({
-        name: `Tập ${epNum}`,
-        path: novelPath,
-        chapterNumber: epNum,
-      });
-    }
-
-    const seen = new Set();
-    const uniqueChapters = chapters.filter(
-      c => !seen.has(c.path) && seen.add(c.path),
-    );
-    novel.chapters = uniqueChapters;
-    return novel;
+    novels.push({
+      title: ep.title,
+      path: '/watch/' + ep.slug,
+      cover,
+    });
   }
+  return novels;
+}
 
-  // ---------- parseChapter ----------
+async function browse(
+  ctx: Context,
+  pageNo: number,
+  filters: Values,
+  query = '',
+): Promise<Work[]> {
+  const url = buildBrowseUrl(
+    pageNo,
+    {
+      sort: String(filters.sort || 'publishedAt_desc'),
+      animationType: String(filters.animationType || 'ALL'),
+      contentRating: String(filters.contentRating || 'ALL'),
+      isTrailer: String(filters.isTrailer || 'ALL'),
+      genres: Array.isArray(filters.genres) ? filters.genres : [],
+      excludeGenres: Array.isArray(filters.excludeGenres)
+        ? filters.excludeGenres
+        : [],
+      studios: String(filters.studios || 'ALL'),
+      year: String(filters.year || 'ALL'),
+    },
+    query,
+  );
+  const data = await fetchSvelteData(ctx, url);
+  return parseBrowseData(data);
+}
 
-  /**
-   * Resolve the iframe embed URL for an episode.
-   *
-   * The site no longer ships `embedUrl` inside `__data.json` (it only exposes
-   * `hasEmbed`); it is served by the `getEpisodeEmbedUrl` remote function.
-   */
-  private async getEmbedUrl(slug: string): Promise<string> {
-    const data = await fetchSvelteData(`${SITE}/watch/${slug}/__data.json`);
-    const ep = data?.episode;
+// ---------- parseChapter ----------
 
-    // Legacy field, kept as a fast path in case the site restores it.
-    if (ep?.embedUrl) return ep.embedUrl as string;
-    if (!ep?.id) return '';
+/**
+ * Resolve the iframe embed URL for an episode.
+ *
+ * The site no longer ships `embedUrl` inside `__data.json` (it only exposes
+ * `hasEmbed`); it is served by the `getEpisodeEmbedUrl` remote function.
+ */
+async function getEmbedUrl(ctx: Context, slug: string): Promise<string> {
+  const data = await fetchSvelteData(ctx, `${SITE}/watch/${slug}/__data.json`);
+  const ep = data?.episode;
 
-    // `callRemoteWithRetry` handles a hash that went stale mid-TTL.
-    const result = await callRemoteWithRetry(
-      'getEpisodeEmbedUrl',
-      { episodeId: ep.id },
-      slug,
-    );
+  // Legacy field, kept as a fast path in case the site restores it.
+  if (ep?.embedUrl) return ep.embedUrl as string;
+  if (!ep?.id) return '';
 
-    return result?.embedUrl || '';
-  }
+  // `callRemoteWithRetry` handles a hash that went stale mid-TTL.
+  const result = await callRemoteWithRetry(
+    ctx,
+    'getEpisodeEmbedUrl',
+    { episodeId: ep.id },
+    slug,
+  );
 
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const slug = chapterPath.replace('/watch/', '');
-    const embedUrl = await this.getEmbedUrl(slug);
+  return result?.embedUrl || '';
+}
 
-    if (!embedUrl) {
-      throw new Error('Không tìm thấy nguồn phát video.');
-    }
+function buildPlayerHtml(opts: {
+  iframe?: string;
+  m3u8?: string;
+  m3u8Master?: string;
+  m3u8Playlists?: string[];
+}): string {
+  const esc = (s: string) => encodeHtmlEntities(s);
 
-    // Embed mode: plain iframe
-    if (this.enableEmbed) {
-      return {
-        state: 'ready',
-        type: 'video',
-        noCache: true,
-        noPrefetch: true,
-        html: this.buildPlayerHtml({ iframe: embedUrl }),
-      };
-    }
+  const base: string[] = [`<meta name="nekori-debug-mode" content="false">`];
 
-    // M3U8 mode: decrypt video data server-side
-    const idMatch = embedUrl.match(/[?&]v=([a-f0-9-]+)/i);
-    const videoId = idMatch ? idMatch[1] : '';
-
-    if (!videoId) {
-      return {
-        state: 'ready',
-        type: 'video',
-        noCache: true,
-        noPrefetch: true,
-        html: this.buildPlayerHtml({ iframe: embedUrl }),
-      };
-    }
-
-    const videoData = await decryptVideoData(videoId);
-    if (!videoData) {
-      return {
-        state: 'ready',
-        type: 'video',
-        noCache: true,
-        noPrefetch: true,
-        html: this.buildPlayerHtml({ iframe: embedUrl }),
-      };
-    }
-
-    // Preferred: the CDN serves a real master playlist with `ACAO: *`, so the
-    // core player can stream it directly without any blob juggling.
-    if (videoData.masterUrl) {
-      return {
-        state: 'ready',
-        type: 'video',
-        noCache: true,
-        noPrefetch: true,
-        html: this.buildPlayerHtml({ m3u8: videoData.masterUrl }),
-      };
-    }
-
-    // Build absolute-URL m3u8 playlists and embed as JSON data attribute
-    const rewrittenPlaylists: string[] = [];
-    for (let i = 0; i < videoData.m3u8Playlists.length; i++) {
-      const folder =
-        videoData.variantFolders[i] || videoData.variantFolders[0] || '';
-      const baseUrl = `${videoData.segDomain}/${videoData.id}/${folder}/`;
-      const lines = videoData.m3u8Playlists[i].split('\n');
-      const rewritten = lines
-        .map(line => {
-          const t = line.trim();
-          return t && !t.startsWith('#') ? baseUrl + t : t;
-        })
-        .join('\n');
-      rewrittenPlaylists.push(rewritten);
-    }
-
-    // Rewrite master playlist with placeholder variant indices
-    const masterLines = videoData.m3u8Master.split('\n');
-    let varIdx = 0;
-    const rewrittenMaster = masterLines
-      .map(line => {
-        const t = line.trim();
-        if (t && !t.startsWith('#') && t.includes('playlist.m3u8')) {
-          return `__VARIANT_${varIdx++}__`;
-        }
-        return t;
-      })
-      .join('\n');
-
-    return {
-      state: 'ready',
-      type: 'video',
-      noCache: true,
-      noPrefetch: true,
-      html: this.buildPlayerHtml({
-        m3u8Master: rewrittenMaster,
-        m3u8Playlists: rewrittenPlaylists,
-      }),
-    };
-  }
-
-  private buildPlayerHtml(opts: {
-    iframe?: string;
-    m3u8?: string;
-    m3u8Master?: string;
-    m3u8Playlists?: string[];
-  }): string {
-    const esc = (s: string) => encodeHtmlEntities(s);
-
-    const base: string[] = [`<meta name="nekori-debug-mode" content="false">`];
-
-    if (opts.iframe) {
-      return [
-        ...base,
-        '<meta name="nekori-video-mode" content="direct">',
-        '<meta name="nekori-video-type" content="iframe">',
-        `<meta name="nekori-video-url" content="${esc(opts.iframe)}">`,
-      ].join('\n');
-    }
-
-    if (opts.m3u8) {
-      return [
-        ...base,
-        '<meta name="nekori-video-mode" content="direct">',
-        '<meta name="nekori-video-type" content="m3u8">',
-        `<meta name="nekori-video-url" content="${esc(opts.m3u8)}">`,
-      ].join('\n');
-    }
-
-    const attrs: string[] = ['id="htz-player-container"'];
-    if (opts.m3u8Master)
-      attrs.push(`data-m3u8-master="${esc(opts.m3u8Master)}"`);
-    if (opts.m3u8Playlists) {
-      attrs.push(
-        `data-m3u8-playlists="${esc(JSON.stringify(opts.m3u8Playlists))}"`,
-      );
-    }
-
+  if (opts.iframe) {
     return [
       ...base,
-      '<meta name="nekori-video-mode" content="lazy">',
-      `<div ${attrs.join(' ')} style="display:none;"></div>`,
+      '<meta name="nekori-video-mode" content="direct">',
+      '<meta name="nekori-video-type" content="iframe">',
+      `<meta name="nekori-video-url" content="${esc(opts.iframe)}">`,
     ].join('\n');
   }
 
-  resolveUrl(path: string, isNovel?: boolean): string {
-    return this.site + path;
+  if (opts.m3u8) {
+    return [
+      ...base,
+      '<meta name="nekori-video-mode" content="direct">',
+      '<meta name="nekori-video-type" content="m3u8">',
+      `<meta name="nekori-video-url" content="${esc(opts.m3u8)}">`,
+    ].join('\n');
   }
+
+  const attrs: string[] = ['id="htz-player-container"'];
+  if (opts.m3u8Master) attrs.push(`data-m3u8-master="${esc(opts.m3u8Master)}"`);
+  if (opts.m3u8Playlists) {
+    attrs.push(
+      `data-m3u8-playlists="${esc(JSON.stringify(opts.m3u8Playlists))}"`,
+    );
+  }
+
+  return [
+    ...base,
+    '<meta name="nekori-video-mode" content="lazy">',
+    `<div ${attrs.join(' ')} style="display:none;"></div>`,
+  ].join('\n');
 }
 
-export default new HentaiZPlugin();
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'hentaiz',
+    name: 'HentaiZ',
+    baseUrl: SITE,
+    version: '1.2.0',
+    assets: { icon: 'icon.png', customJS: 'player.js' },
+    defaultContentType: ContentType.Video,
+    contentWarning: ContentWarning.Nsfw,
+    imageRequestInit: {
+      headers: {
+        Referer: SITE + '/',
+      },
+    },
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters: () => filterFields,
+    getSettings: () => settings,
+    async search({ ctx, query, page, filters }) {
+      const items = await browse(ctx, page, filters, query.trim());
+      return { items, hasNextPage: items.length > 0 };
+    },
+    async details({ ctx, path: novelPath }) {
+      const slug = novelPath.replace('/watch/', '');
+      const dataUrl = `${SITE}/watch/${slug}/__data.json`;
+      const data = await fetchSvelteData(ctx, dataUrl);
+
+      if (!data?.episode) throw new Error('Không lấy được dữ liệu truyện');
+
+      const ep = data.episode;
+      const title = ep.title || '';
+      const summary = ep.description
+        ? decodeHtmlEntities(
+            (ep.description as string)
+              .replace(/<br\s*\/?>/gi, '\n')
+              .replace(/<[^>]+>/g, ''),
+          )
+        : '';
+
+      // Detail endpoint has no images; cover is fetched from browse data below
+      let cover = ep.posterImage?.filePath
+        ? STORAGE_URL + ep.posterImage.filePath
+        : ep.backdropImage?.filePath
+          ? STORAGE_URL + ep.backdropImage.filePath
+          : undefined;
+
+      const genres = Array.isArray(ep.genres)
+        ? ep.genres.map((g: any) => g?.genre?.name).filter(Boolean)
+        : [];
+      const authors = Array.isArray(ep.studios)
+        ? ep.studios.map((s: any) => s?.studio?.name).filter(Boolean)
+        : [];
+      const artists = ep.contentRating ? [ep.contentRating] : [];
+
+      // Fetch all episodes of the same series via the `getSeriesEpisodes`
+      // remote function (authoritative), falling back to a title search.
+      const chapters: Chapter[] = [];
+      const seriesTitle = ep.title || '';
+
+      let seriesEps: any[] = [];
+
+      const series = await callRemoteWithRetry(
+        ctx,
+        'getSeriesEpisodes',
+        { currentSlug: slug },
+        slug,
+      );
+      if (Array.isArray(series?.episodes)) seriesEps = series.episodes;
+
+      if (seriesEps.length === 0 && seriesTitle) {
+        const searchUrl = buildBrowseUrl(
+          1,
+          {
+            sort: 'publishedAt_desc',
+            animationType: 'ALL',
+            contentRating: 'ALL',
+            isTrailer: 'ALL',
+            genres: [],
+            excludeGenres: [],
+            studios: 'ALL',
+            year: 'ALL',
+          },
+          seriesTitle,
+        );
+
+        const browseData = await fetchSvelteData(ctx, searchUrl);
+        if (Array.isArray(browseData?.episodes)) {
+          seriesEps = browseData.episodes.filter(
+            (e: any) => e?.title === seriesTitle,
+          );
+        }
+      }
+
+      if (seriesEps.length > 0) {
+        // Detail endpoint may not carry images; take them from the list instead
+        if (!cover) {
+          const firstEp = seriesEps[0];
+          if (firstEp.backdropImage?.filePath) {
+            cover = STORAGE_URL + firstEp.backdropImage.filePath;
+          } else if (firstEp.posterImage?.filePath) {
+            cover = STORAGE_URL + firstEp.posterImage.filePath;
+          }
+        }
+
+        seriesEps
+          .filter((e: any) => e?.slug)
+          .sort(
+            (a: any, b: any) => (a.episodeNumber || 0) - (b.episodeNumber || 0),
+          )
+          .forEach((e: any) => {
+            chapters.push({
+              title: `Tập ${e.episodeNumber || 1}`,
+              path: '/watch/' + e.slug,
+              number: e.episodeNumber || 1,
+            });
+          });
+      }
+
+      // Fallback: if search found nothing, add current episode
+      if (chapters.length === 0) {
+        const numMatch = slug.match(/-(\d+)$/);
+        const epNum = numMatch ? parseInt(numMatch[1]) : 1;
+        chapters.push({
+          title: `Tập ${epNum}`,
+          path: novelPath,
+          number: epNum,
+        });
+      }
+
+      const seen = new Set();
+      const uniqueChapters = chapters.filter(
+        c => !seen.has(c.path) && seen.add(c.path),
+      );
+      return {
+        path: novelPath,
+        title,
+        summary,
+        cover,
+        genres,
+        authors,
+        artists,
+        status: WorkStatus.Completed,
+        chapters: uniqueChapters,
+        layout: ChapterLayout.Flat,
+      };
+    },
+    async chapter({ ctx, path: chapterPath }) {
+      const slug = chapterPath.replace('/watch/', '');
+      const embedUrl = await getEmbedUrl(ctx, slug);
+
+      if (!embedUrl) {
+        throw new Error('Không tìm thấy nguồn phát video.');
+      }
+
+      // Embed mode: plain iframe
+      if (ctx.settings.enableEmbed) {
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Video,
+          noCache: true,
+          noPrefetch: true,
+          html: buildPlayerHtml({ iframe: embedUrl }),
+        };
+      }
+
+      // M3U8 mode: decrypt video data server-side
+      const idMatch = embedUrl.match(/[?&]v=([a-f0-9-]+)/i);
+      const videoId = idMatch ? idMatch[1] : '';
+
+      if (!videoId) {
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Video,
+          noCache: true,
+          noPrefetch: true,
+          html: buildPlayerHtml({ iframe: embedUrl }),
+        };
+      }
+
+      const videoData = await decryptVideoData(ctx, videoId);
+      if (!videoData) {
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Video,
+          noCache: true,
+          noPrefetch: true,
+          html: buildPlayerHtml({ iframe: embedUrl }),
+        };
+      }
+
+      // Preferred: the CDN serves a real master playlist with `ACAO: *`, so the
+      // core player can stream it directly without any blob juggling.
+      if (videoData.masterUrl) {
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Video,
+          noCache: true,
+          noPrefetch: true,
+          html: buildPlayerHtml({ m3u8: videoData.masterUrl }),
+        };
+      }
+
+      // Build absolute-URL m3u8 playlists and embed as JSON data attribute
+      const rewrittenPlaylists: string[] = [];
+      for (let i = 0; i < videoData.m3u8Playlists.length; i++) {
+        const folder =
+          videoData.variantFolders[i] || videoData.variantFolders[0] || '';
+        const baseUrl = `${videoData.segDomain}/${videoData.id}/${folder}/`;
+        const lines = videoData.m3u8Playlists[i].split('\n');
+        const rewritten = lines
+          .map(line => {
+            const t = line.trim();
+            return t && !t.startsWith('#') ? baseUrl + t : t;
+          })
+          .join('\n');
+        rewrittenPlaylists.push(rewritten);
+      }
+
+      // Rewrite master playlist with placeholder variant indices
+      const masterLines = videoData.m3u8Master.split('\n');
+      let varIdx = 0;
+      const rewrittenMaster = masterLines
+        .map(line => {
+          const t = line.trim();
+          if (t && !t.startsWith('#') && t.includes('playlist.m3u8')) {
+            return `__VARIANT_${varIdx++}__`;
+          }
+          return t;
+        })
+        .join('\n');
+
+      return {
+        state: ChapterState.Ready,
+        contentType: ContentType.Video,
+        noCache: true,
+        noPrefetch: true,
+        html: buildPlayerHtml({
+          m3u8Master: rewrittenMaster,
+          m3u8Playlists: rewrittenPlaylists,
+        }),
+      };
+    },
+    resolveUrl({ path }) {
+      return SITE + path;
+    },
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      async ({ ctx, page, filters }) => {
+        const items = await browse(ctx, page, filters);
+        return { items, hasNextPage: items.length > 0 };
+      },
+    );
+  },
+);

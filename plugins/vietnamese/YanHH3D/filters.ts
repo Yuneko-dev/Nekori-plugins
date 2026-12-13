@@ -1,10 +1,11 @@
-import { type Filters, FilterTypes } from '@libs/filterInputs';
+import { type FilterNode, InputType } from '@nekori/api/plugin';
 
-export default {
-  category: {
-    type: FilterTypes.Picker,
+export default [
+  {
+    key: 'category',
+    type: InputType.Picker,
     label: 'Chuyên mục',
-    value: 'moi-cap-nhat',
+    defaultValue: 'moi-cap-nhat',
     options: [
       { label: 'Mới cập nhật', value: 'moi-cap-nhat' },
       { label: 'Hoạt Hình 3D', value: 'hoat-hinh-3d' },
@@ -16,10 +17,11 @@ export default {
       { label: 'Phim lẻ | Ova', value: 'phim-le' },
     ],
   },
-  genre: {
-    type: FilterTypes.Picker,
+  {
+    key: 'genre',
+    type: InputType.Picker,
     label: 'Thể loại',
-    value: '',
+    defaultValue: '',
     options: [
       { label: 'Tất cả', value: '' },
       { label: 'Huyền Huyễn', value: 'huyen-huyen' },
@@ -32,4 +34,4 @@ export default {
       { label: 'Hiện Đại', value: 'hien-dai' },
     ],
   },
-} satisfies Filters;
+] satisfies FilterNode[];

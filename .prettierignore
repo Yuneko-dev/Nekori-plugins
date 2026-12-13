@@ -1,4 +1,5 @@
 node_modules
+.nekori
 .js
 public/static
 plugins/multisrc/fictioneer/custom

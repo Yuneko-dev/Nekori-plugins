@@ -1,3 +1,14 @@
-body::before {
-  content: 'Hello World';
+.sample button {
+  border: 1px solid currentColor;
+  border-radius: 0.5em;
+  padding: 0.4em 0.8em;
+  background: transparent;
+  color: inherit;
+}
+.sample aside {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 1em;
+}
+[data-nekori-template='early'] .sample aside::after {
+  content: ' Đã chạy mã đầu tài liệu.';
 }

@@ -1,4 +1,5 @@
 export default {
+  endOfLine: 'auto',
   tabWidth: 2,
   bracketSpacing: true,
   useTabs: false,

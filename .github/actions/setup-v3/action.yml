@@ -1,0 +1,12 @@
+name: Set up the V3 plugin workspace
+description: Prepare pinned V3 dependencies inside the plugin checkout
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+    - name: Prepare and verify dependencies without Electron postinstall
+      shell: bash
+      working-directory: Nekori-plugins
+      run: npm run setup:ci

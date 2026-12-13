@@ -1,8 +1,8 @@
-import type { FilterOption } from '@libs/filterInputs';
+import type { Option as FilterOption } from '@nekori/api/plugin';
 import React from 'react';
 
 type FilterSuggestionsListProps = {
-  suggestions: FilterOption[];
+  suggestions: readonly FilterOption[];
   loading: boolean;
   onSelect: (option: FilterOption) => void;
 };

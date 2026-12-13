@@ -1,12 +1,19 @@
-import { fetchApi } from '@libs/fetch';
-import { type Filters, FilterTypes } from '@libs/filterInputs';
 import { createPluginError, PluginError } from '@libs/pluginError';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType } from '@nekori/pluginMetadata';
+import {
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+} from '@nekori/api/plugin';
 import { decodeHtmlEntities, encodeHtmlEntities } from '@nekori/utils';
-
-import type { Plugin } from '@/types/plugin';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const VIDEO_ID = /^[\w-]{11}$/;
@@ -60,10 +67,7 @@ function text(value?: string): string | undefined {
     : undefined;
 }
 
-function videoItem(
-  id?: string,
-  snippet?: Snippet,
-): Plugin.NovelItem | undefined {
+function videoItem(id?: string, snippet?: Snippet): Work | undefined {
   const name = text(snippet?.title);
   if (typeof id !== 'string' || !VIDEO_ID.test(id) || !name) return;
   const images = snippet?.thumbnails;
@@ -73,52 +77,31 @@ function videoItem(
       url =>
         typeof url === 'string' && /^https:\/\/i\d?\.ytimg\.com\//.test(url),
     );
-  return { name, path: `/watch?v=${id}`, cover };
+  return { title: name, path: `/watch?v=${id}`, cover };
 }
 
-class YouTubePlugin extends NekoriBasePlugin {
-  id = 'youtube.com';
-  name = 'YouTube';
-  site = 'https://www.youtube.com';
-  icon = 'icon.png';
-  version = '1.0.0';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
+const cursors = new Map<string, Cursor>();
 
-  filters = {
-    category: {
-      type: FilterTypes.Picker,
-      label: 'Category',
-      value: '',
-      options: CATEGORY_OPTIONS,
-    },
-    region: {
-      type: FilterTypes.Picker,
-      label: 'Available in',
-      value: '',
-      options: REGION_OPTIONS,
-    },
-    live: { type: FilterTypes.Switch, label: 'Live now', value: false },
-  } satisfies Filters;
+function timestamp(value: string | null | undefined) {
+  const ms = Date.parse(value || '');
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
 
-  pluginSettings: Plugin.PluginSettings = {
-    apiKey: { label: 'YouTube Data API v3 key', value: '' },
-  };
-
-  private cursors = new Map<string, Cursor>();
+class YouTube {
+  constructor(private readonly ctx: Context) {}
 
   private async read<T>(
     endpoint: 'search' | 'videos',
     params: URLSearchParams,
   ) {
-    const setting: unknown = storage.get('apiKey');
+    const setting: unknown = this.ctx.settings.apiKey;
     const key = typeof setting === 'string' ? setting.trim() : '';
     if (!/^[a-zA-Z0-9_-]{16,128}$/.test(key)) {
       throw createPluginError(PluginError.AuthRequired, {
         message: 'Add your YouTube Data API v3 key in plugin settings.',
       });
     }
-    const response = await fetchApi(`${API}/${endpoint}?${params}`, {
+    const response = await this.ctx.fetch(`${API}/${endpoint}?${params}`, {
       headers: { Accept: 'application/json', 'X-Goog-Api-Key': key },
     });
     const data = (await response
@@ -167,7 +150,8 @@ class YouTubePlugin extends NekoriBasePlugin {
   }
 
   private async searchPage(pageNo: number, query: Record<string, string>) {
-    if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > MAX_PAGE) return [];
+    if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > MAX_PAGE)
+      return { items: [], hasNextPage: false };
     const params = new URLSearchParams({
       part: 'snippet',
       type: 'video',
@@ -178,15 +162,15 @@ class YouTubePlugin extends NekoriBasePlugin {
       ...query,
     });
     const context = params.toString();
-    let cursor = this.cursors.get(context);
+    let cursor = cursors.get(context);
     if (!cursor || cursor.expiresAt <= Date.now()) {
       cursor = { expiresAt: Date.now() + 120_000, tokens: [''] };
-      this.cursors.delete(context);
-      if (this.cursors.size >= 32) {
-        const oldest = this.cursors.keys().next();
-        if (!oldest.done) this.cursors.delete(oldest.value);
+      cursors.delete(context);
+      if (cursors.size >= 32) {
+        const oldest = cursors.keys().next();
+        if (!oldest.done) cursors.delete(oldest.value);
       }
-      this.cursors.set(context, cursor);
+      cursors.set(context, cursor);
     }
 
     // Nekori uses numbered pages; YouTube returns an opaque next-page token.
@@ -197,7 +181,7 @@ class YouTubePlugin extends NekoriBasePlugin {
       index++
     ) {
       const token = tokens[index];
-      if (token == null) return [];
+      if (token == null) return { items: [], hasNextPage: false };
       if (token) params.set('pageToken', token);
       const page = await this.read<SearchResult>('search', params);
       const next =
@@ -210,44 +194,40 @@ class YouTubePlugin extends NekoriBasePlugin {
         tokens.splice(index + 1, tokens.length - index - 1, next);
       }
       if (index + 1 !== pageNo) continue;
-      const items = new Map<string, Plugin.NovelItem>();
+      const items = new Map<string, Work>();
       for (const row of page.items ?? []) {
         const item = videoItem(row?.id?.videoId, row?.snippet);
         if (item && !items.has(item.path)) items.set(item.path, item);
       }
-      return [...items.values()];
+      return {
+        items: [...items.values()],
+        hasNextPage: pageNo < MAX_PAGE && !!next,
+      };
     }
-    return [];
+    return { items: [], hasNextPage: false };
   }
 
-  popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ) {
-    const { filters, showLatestNovels } = options;
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
     const query: Record<string, string> = {
-      order: showLatestNovels ? 'date' : 'viewCount',
+      ...(term
+        ? { order: 'relevance', q: term }
+        : { order: latest ? 'date' : 'viewCount' }),
     };
     const category = CATEGORY_OPTIONS.find(
-      option => option.value === filters?.category?.value,
+      option => option.value === (filters.category as string),
     )?.value;
     const region = REGION_OPTIONS.find(
-      option => option.value === filters?.region?.value,
+      option => option.value === (filters.region as string),
     )?.value;
     if (category) query.videoCategoryId = category;
     if (region) query.regionCode = region;
-    if (filters?.live?.value === true) query.eventType = 'live';
+    if (filters.live === true) query.eventType = 'live';
     return this.searchPage(pageNo, query);
-  }
-
-  async searchNovels(searchTerm: string, pageNo: number) {
-    const q = searchTerm.trim();
-    return q ? this.searchPage(pageNo, { order: 'relevance', q }) : [];
   }
 
   resolveUrl(path: string) {
     if (!WATCH_PATH.test(path)) throw createPluginError(PluginError.NotFound);
-    return this.site + path;
+    return this.ctx.baseUrl + path;
   }
 
   private async video(path: string) {
@@ -275,25 +255,34 @@ class YouTubePlugin extends NekoriBasePlugin {
     return { id, item, snippet: video.snippet };
   }
 
-  async parseNovel(path: string): Promise<Plugin.SourceNovel> {
+  async details(path: string): Promise<Details> {
     const { item, snippet } = await this.video(path);
+    const author = text(snippet?.channelTitle);
+    const category = CATEGORY_OPTIONS.find(
+      entry => entry.value === snippet?.categoryId,
+    )?.label;
     return {
+      layout: ChapterLayout.Flat,
       ...item,
-      author: text(snippet?.channelTitle),
+      authors: author ? [author] : [],
       summary: text(snippet?.description),
-      genres: CATEGORY_OPTIONS.find(
-        category => category.value === snippet?.categoryId,
-      )?.label,
-      chapters: [{ name: item.name, path, releaseTime: snippet?.publishedAt }],
+      genres: category ? [category] : [],
+      chapters: [
+        {
+          title: item.title,
+          path,
+          releasedAt: timestamp(snippet?.publishedAt),
+        },
+      ],
     };
   }
 
-  async parseChapter(path: string): Promise<Plugin.ChapterContent> {
+  async chapter(path: string): Promise<ChapterResult> {
     const { id } = await this.video(path);
-    const embed = encodeHtmlEntities(`${this.site}/embed/${id}`);
+    const embed = encodeHtmlEntities(`${this.ctx.baseUrl}/embed/${id}`);
     return {
-      state: 'ready',
-      type: 'video',
+      state: ChapterState.Ready,
+      contentType: ContentType.Video,
       noCache: true,
       noPrefetch: true,
       html: [
@@ -305,4 +294,72 @@ class YouTubePlugin extends NekoriBasePlugin {
   }
 }
 
-export default new YouTubePlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  return new YouTube(ctx).browse(page, filters, query.trim(), latest);
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'youtube.com',
+    name: 'YouTube',
+    version: '1.1.0',
+    baseUrl: 'https://www.youtube.com',
+    assets: { icon: 'icon.png' },
+    defaultContentType: ContentType.Video,
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'category',
+          label: 'Category',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: CATEGORY_OPTIONS,
+        },
+        {
+          key: 'region',
+          label: 'Available in',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: REGION_OPTIONS,
+        },
+        {
+          key: 'live',
+          label: 'Live now',
+          type: InputType.Switch,
+          defaultValue: false,
+        },
+      ];
+    },
+    getSettings: () => [
+      {
+        key: 'apiKey',
+        label: 'YouTube Data API v3 key',
+        type: InputType.Password,
+        defaultValue: '',
+      },
+    ],
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new YouTube(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new YouTube(ctx).chapter(path),
+    resolveUrl: ({ ctx, path }) => new YouTube(ctx).resolveUrl(path),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

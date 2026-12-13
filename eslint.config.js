@@ -44,6 +44,7 @@ const globalsHermes = [
   'FormData',
   'Headers',
   'Request',
+  'RequestInit',
   'Response',
 
   // Encoding
@@ -140,9 +141,8 @@ export default tseslint.config(
   prettierConfig,
   {
     ignores: [
-      'public/static/novel-reader/**',
-      'public/static/reader-client.js',
       '.js',
+      '.nekori',
       'public/static',
       'docs',
       'extra',

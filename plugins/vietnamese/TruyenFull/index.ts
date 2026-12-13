@@ -1,198 +1,170 @@
-import { fetchApi } from '@libs/fetch';
-import { Filters, FilterTypes } from '@libs/filterInputs';
-import { NovelStatus } from '@libs/novelStatus';
-import { CheerioAPI, load as parseHTML } from 'cheerio';
+import {
+  type Chapter,
+  ChapterLayout,
+  ChapterState,
+  type Context,
+  definePlugin,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
+import { type CheerioAPI, load } from 'cheerio';
 
-import { Plugin } from '@/types/plugin';
-
-class TruyenFull implements Plugin.PagePlugin {
-  id = 'truyenfull';
-  name = 'Truyện Full';
-  icon = 'icon.png';
-  site = 'https://truyenfull.live';
-  version = '1.0.7';
-
-  parseNovels(loadedCheerio: CheerioAPI) {
-    const novels: Plugin.NovelItem[] = [];
-    loadedCheerio('.list-truyen .row').each((idx, ele) => {
-      const novelName = loadedCheerio(ele).find('h3.truyen-title > a').text();
-
-      const novelCover = loadedCheerio(ele)
-        .find("div[data-classname='cover']")
-        .attr('data-image');
-
-      const novelUrl = loadedCheerio(ele)
-        .find('h3.truyen-title > a')
-        .attr('href');
-      if (novelUrl) {
-        novels.push({
-          name: novelName,
-          cover: novelCover,
-          path: novelUrl.replace(this.site, ''),
-        });
-      }
-    });
-    return novels;
-  }
-
-  parseChapters(loadedCheerio: CheerioAPI): Plugin.ChapterItem[] {
-    return loadedCheerio('ul.list-chapter > li > a')
-      .toArray()
-      .map(ele => {
-        const path = ele.attribs['href'].replace(this.site, '');
-        return {
-          name: loadedCheerio(ele).text().trim(),
-          path,
-          chapterNumber: Number(path.match(/\/chuong-(\d+)\//)?.[1]),
-        };
-      });
-  }
-
-  async popularNovels(
-    pageNo: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    let url = this.site + '/danh-sach';
-
-    if (filters) {
-      if (filters.sort.value !== '') {
-        url += `/${filters.sort.value}`;
-      } else {
-        url += `/truyen-hot`;
-      }
-      for (const status of filters.status.value) {
-        url += `/${status}`;
-      }
-    }
-    url += `/trang-${pageNo}`;
-
-    const result = await fetchApi(url);
-    const body = await result.text();
-    const loadedCheerio = parseHTML(body);
-    return this.parseNovels(loadedCheerio);
-  }
-
-  async parseNovel(
-    novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
-    const url = this.site + novelPath;
-
-    const result = await fetchApi(url);
-    const body = await result.text();
-
-    const loadedCheerio = parseHTML(body);
-    let lastPage = 1;
-    loadedCheerio('ul.pagination.pagination-sm > li > a').each(function () {
-      const page = Number(this.attribs['href'].match(/\/trang-(\d+)\//)?.[1]);
-      if (page && page > lastPage) lastPage = page;
-    });
-
-    const novel: Plugin.SourceNovel & { totalPages: number } = {
-      path: novelPath,
-      name: loadedCheerio('div.book > img').attr('alt') || 'Không có tiêu đề',
-      chapters: [],
-      totalPages: lastPage,
-    };
-
-    novel.cover = loadedCheerio('div.book > img').attr('src');
-
-    novel.summary = loadedCheerio('div.desc-text').text().trim();
-
-    novel.author = loadedCheerio('h3:contains("Tác giả:")')
-      .parent()
-      .contents()
-      .text()
-      .replace('Tác giả:', '');
-
-    novel.genres = loadedCheerio('h3:contains("Thể loại")')
-      .siblings()
-      .map((i, el) => loadedCheerio(el).text())
-      .toArray()
-      .join(',');
-
-    novel.status = loadedCheerio('h3:contains("Trạng thái")').next().text();
-    if (novel.status === 'Full') {
-      novel.status = NovelStatus.Completed;
-    } else if (novel.status === 'Đang ra') {
-      novel.status = NovelStatus.Ongoing;
-    } else {
-      novel.status = NovelStatus.Unknown;
-    }
-    novel.chapters = this.parseChapters(loadedCheerio);
-    return novel;
-  }
-
-  async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
-    const url = `${this.site}${novelPath}trang-${page}/#list-chapter`;
-    const result = await fetchApi(url);
-    const body = await result.text();
-
-    const loadedCheerio = parseHTML(body);
-    const chapters = this.parseChapters(loadedCheerio);
-    return {
-      chapters,
-    };
-  }
-
-  async parseChapter(chapterPath: string): Promise<string> {
-    const result = await fetchApi(this.site + chapterPath);
-    const body = await result.text();
-
-    const loadedCheerio = parseHTML(body);
-
-    const chapterText =
-      (loadedCheerio('.chapter-title').html() || '') +
-      (loadedCheerio('#chapter-c').html() || '');
-
-    return chapterText;
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const searchUrl = `${this.site}/tim-kiem?tukhoa=${searchTerm}&page=${pageNo}`;
-
-    const result = await fetchApi(searchUrl);
-    const body = await result.text();
-
-    const loadedCheerio = parseHTML(body);
-    return this.parseNovels(loadedCheerio);
-  }
-
-  resolveUrl(path: string, isNovel?: boolean): string {
-    return this.site + path;
-  }
-
-  filters = {
-    status: {
-      type: FilterTypes.CheckboxGroup,
-      label: 'Tình trạng',
-      value: [],
-      options: [{ label: 'Đã hoàn thành', value: 'hoan' }],
-    },
-    sort: {
-      type: FilterTypes.Picker,
-      label: 'Sắp xếp',
-      value: '',
-      options: [
-        { label: 'Truyện mới cập nhật', value: 'truyen-moi' },
-        { label: 'Truyện hot', value: 'truyen-hot' },
-        { label: 'Truyện full', value: 'truyen-full' },
-        { label: 'Tiên hiệp hay', value: 'tien-hiep-hay' },
-        { label: 'Kiếm hiệp hay', value: 'kiem-hiep-hay' },
-        { label: 'Truyện teen hay', value: 'truyen-teen-hay' },
-        { label: 'Ngôn tình hay', value: 'ngon-tinh-hay' },
-        { label: 'Ngôn tình ngược', value: 'ngon-tinh-nguoc' },
-        { label: 'Ngôn tình sủng', value: 'ngon-tinh-sung' },
-        { label: 'Ngôn tình hài', value: 'ngon-tinh-hai' },
-        { label: 'Đam mỹ hay', value: 'dam-my-hay' },
-        { label: 'Đam mỹ hài', value: 'dam-my-hai' },
-        { label: 'Đam mỹ h văn', value: 'dam-my-h-van' },
-        { label: 'Đam mỹ sắc', value: 'dam-my-sac' },
-      ],
-    },
-  } satisfies Filters;
+async function document(ctx: Context, path: string) {
+  const response = await ctx.fetch(ctx.baseUrl + path);
+  if (!response.ok) throw new Error('Truyện Full HTTP ' + response.status);
+  return load(await response.text());
 }
 
-export default new TruyenFull();
+async function list(ctx: Context, path: string, page: number) {
+  const $ = await document(ctx, path);
+  const items: Work[] = [];
+  $('.list-truyen .row').each((_, el) => {
+    const link = $(el).find('h3.truyen-title > a');
+    const href = link.attr('href');
+    if (!href) return;
+    items.push({
+      title: link.text(),
+      cover: $(el).find("div[data-classname='cover']").attr('data-image'),
+      path: href.replace(ctx.baseUrl, ''),
+    });
+  });
+  const hasNextPage = $('.pagination a[href]')
+    .toArray()
+    .some(el => {
+      const href = el.attribs.href;
+      const next = href.match(/(?:\/trang-|[?&]page=)(\d+)/)?.[1];
+      return Number(next) > page || el.attribs.rel === 'next';
+    });
+  return { items, hasNextPage };
+}
+
+function chapters($: CheerioAPI, baseUrl: string) {
+  const items: Chapter[] = [];
+  $('ul.list-chapter > li > a[href]').each((_, el) => {
+    const path = el.attribs.href.replace(baseUrl, '');
+    const number = Number(path.match(/\/chuong-(\d+)\//)?.[1]);
+    items.push({
+      title: $(el).text().trim(),
+      path,
+      number: Number.isFinite(number) ? number : undefined,
+    });
+  });
+  return items;
+}
+
+function catalog(ctx: Context, page: number, filters: Values) {
+  const sort = String(filters.sort || 'truyen-hot');
+  const statuses = Array.isArray(filters.status) ? filters.status : [];
+  const path = ['/danh-sach', sort, ...statuses, 'trang-' + page].join('/');
+  return list(ctx, path, page);
+}
+
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'truyenfull',
+    name: 'Truyện Full',
+    assets: { icon: 'icon.png' },
+    version: '1.1.0',
+    baseUrl: 'https://truyenfull.live',
+    renderHomepage: () => [{ type: HomepageType.Popular }],
+    getFilters: () => [
+      {
+        key: 'status',
+        type: InputType.Checkbox,
+        label: 'Tình trạng',
+        defaultValue: [],
+        options: [{ label: 'Đã hoàn thành', value: 'hoan' }],
+      },
+      {
+        key: 'sort',
+        type: InputType.Picker,
+        label: 'Sắp xếp',
+        defaultValue: 'truyen-hot',
+        options: [
+          { label: 'Truyện mới cập nhật', value: 'truyen-moi' },
+          { label: 'Truyện hot', value: 'truyen-hot' },
+          { label: 'Truyện full', value: 'truyen-full' },
+          { label: 'Tiên hiệp hay', value: 'tien-hiep-hay' },
+          { label: 'Kiếm hiệp hay', value: 'kiem-hiep-hay' },
+          { label: 'Truyện teen hay', value: 'truyen-teen-hay' },
+          { label: 'Ngôn tình hay', value: 'ngon-tinh-hay' },
+          { label: 'Ngôn tình ngược', value: 'ngon-tinh-nguoc' },
+          { label: 'Ngôn tình sủng', value: 'ngon-tinh-sung' },
+          { label: 'Ngôn tình hài', value: 'ngon-tinh-hai' },
+          { label: 'Đam mỹ hay', value: 'dam-my-hay' },
+          { label: 'Đam mỹ hài', value: 'dam-my-hai' },
+          { label: 'Đam mỹ h văn', value: 'dam-my-h-van' },
+          { label: 'Đam mỹ sắc', value: 'dam-my-sac' },
+        ],
+      },
+    ],
+    search({ ctx, page, query, filters }) {
+      if (!query.trim())
+        return Object.keys(filters).length
+          ? catalog(ctx, page, filters)
+          : { items: [], hasNextPage: false };
+      const params = new URLSearchParams({ tukhoa: query, page: String(page) });
+      return list(ctx, '/tim-kiem?' + params, page);
+    },
+    async details({ ctx, path }) {
+      const $ = await document(ctx, path);
+      let totalPages = 1;
+      $('ul.pagination.pagination-sm > li > a[href]').each((_, el) => {
+        const page = Number(el.attribs.href.match(/\/trang-(\d+)\//)?.[1]);
+        if (Number.isSafeInteger(page)) totalPages = Math.max(totalPages, page);
+      });
+      const author = $('h3:contains("Tác giả:")')
+        .parent()
+        .text()
+        .replace('Tác giả:', '')
+        .trim();
+      const state = $('h3:contains("Trạng thái")').next().text().trim();
+      return {
+        path,
+        title: $('div.book > img').attr('alt') || 'Không có tiêu đề',
+        cover: $('div.book > img').attr('src'),
+        summary: $('div.desc-text').text().trim(),
+        authors: author ? [author] : [],
+        genres: $('h3:contains("Thể loại")')
+          .siblings()
+          .map((_, el) => $(el).text().trim())
+          .get()
+          .filter(Boolean),
+        status:
+          state === 'Full'
+            ? WorkStatus.Completed
+            : state === 'Đang ra'
+              ? WorkStatus.Ongoing
+              : WorkStatus.Unknown,
+        chapters: chapters($, ctx.baseUrl),
+        totalPages,
+        layout: ChapterLayout.Paged,
+      };
+    },
+    async getChapterPage({ ctx, path, page }) {
+      const $ = await document(
+        ctx,
+        page === 1 ? path : path + 'trang-' + page + '/#list-chapter',
+      );
+      return { chapters: chapters($, ctx.baseUrl) };
+    },
+    async chapter({ ctx, path }) {
+      const $ = await document(ctx, path);
+      return {
+        state: ChapterState.Ready,
+        html:
+          ($('.chapter-title').html() || '') + ($('#chapter-c').html() || ''),
+      };
+    },
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      catalog(ctx, page, filters),
+    );
+  },
+);

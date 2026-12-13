@@ -1,9 +1,17 @@
-import { fetchText } from '@libs/fetch';
-import { NovelStatus } from '@libs/novelStatus';
-import { NekoriBasePlugin } from '@nekori/plugin';
+import {
+  type Chapter,
+  ChapterLayout,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  HomepageType,
+  NekoriEvents,
+  type Values,
+  type Work,
+  WorkStatus,
+} from '@nekori/api/plugin';
 import { type Cheerio, type CheerioAPI, load } from 'cheerio';
-
-import { Plugin } from '@/types/plugin';
 
 import filters from './filters';
 import { ChapterBlock, NovelReaderConfig } from './interface';
@@ -19,16 +27,16 @@ function pathOf(value: string): string {
   }
 }
 
-function statusOf(value: string): string {
+function statusOf(value: string): WorkStatus {
   const status = value.toLowerCase();
-  if (status.includes('hoàn thành')) return NovelStatus.Completed;
+  if (status.includes('hoàn thành')) return WorkStatus.Completed;
   if (status.includes('tạm dừng') || status.includes('tạm ngưng')) {
-    return NovelStatus.OnHiatus;
+    return WorkStatus.OnHiatus;
   }
   if (status.includes('còn tiếp') || status.includes('đang')) {
-    return NovelStatus.Ongoing;
+    return WorkStatus.Ongoing;
   }
-  return NovelStatus.Unknown;
+  return WorkStatus.Unknown;
 }
 
 const escapeHtml = (value: unknown) =>
@@ -85,8 +93,8 @@ function releaseDateOf(item: Cheerio<any>): string | undefined {
   return undefined;
 }
 
-function parseItems($: CheerioAPI): Plugin.NovelItem[] {
-  const items: Plugin.NovelItem[] = [];
+function parseItems($: CheerioAPI): Work[] {
+  const items: Work[] = [];
   $('article.manga-card a[href^="/novel/"]').each((_, element) => {
     const link = $(element);
     const path = link.attr('href');
@@ -100,14 +108,14 @@ function parseItems($: CheerioAPI): Plugin.NovelItem[] {
       link.find('img').first().attr('src') ||
       link.find('img').first().attr('data-src');
     if (path && name && !items.some(item => item.path === path)) {
-      items.push({ name, path, cover });
+      items.push({ title: name, path, cover });
     }
   });
   return items;
 }
 
-function parseChapters($: CheerioAPI): Plugin.ChapterItem[] {
-  const chapters: Plugin.ChapterItem[] = [];
+function parseChapters($: CheerioAPI): Chapter[] {
+  const chapters: Chapter[] = [];
   const parseChapterList = (list: Cheerio<any>, volume?: string) => {
     list.find('li').each((__, element) => {
       const item = $(element);
@@ -123,14 +131,13 @@ function parseChapters($: CheerioAPI): Plugin.ChapterItem[] {
       const requiresComment = item.find('.chapter-lock-icon').length > 0;
       const name = requiresComment ? `🔒 ${baseName}` : baseName;
       if (path && name && !chapters.some(chapter => chapter.path === path)) {
-        const chapter: Plugin.ChapterItem = {
-          name,
+        chapters.push({
+          title: name,
           path: pathOf(path),
-          releaseTime: releaseDateOf(item),
-        };
-        if (volume) chapter.page = volume;
-        if (!Number.isNaN(number)) chapter.chapterNumber = number;
-        chapters.push(chapter);
+          releasedAt: releaseDateOf(item),
+          page: volume || undefined,
+          number: Number.isFinite(number) ? number : undefined,
+        });
       }
     });
   };
@@ -152,221 +159,235 @@ function parseChapters($: CheerioAPI): Plugin.ChapterItem[] {
   return chapters;
 }
 
-class MoetruyenNovelPlugin extends NekoriBasePlugin {
-  id = 'moetruyen.novel';
-  name = 'Moetruyen Novel';
-  icon = 'icon.png';
-  site = SITE;
-  version = '1.0.5';
-  filters = filters;
-
-  async popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ) {
-    const params = new URLSearchParams({ page: String(pageNo) });
-    const sort = options.showLatestNovels
-      ? 'updated_desc'
-      : options.filters?.sort?.value || 'views_desc';
-    if (sort) params.set('sort', sort);
-    const status = options.filters?.status?.value;
-    if (status) params.set('status', status);
-    const genres = options.filters?.genre?.value;
-    if (genres?.length) params.set('include', genres.join(','));
-    return parseItems(load(await fetchText(`${this.site}/novel?${params}`)));
-  }
-
-  async searchNovels(searchTerm: string, pageNo: number) {
-    if (pageNo > 1) return [];
-    const url = new URL('/novel', this.site);
-    url.searchParams.set('q', searchTerm);
-    return parseItems(load(await fetchText(url.toString())));
-  }
-
-  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const html = await fetchText(`${this.site}${novelPath}`);
-    const $ = load(html);
-    const title = $('.manga-detail-title').first().text().trim();
-    const author = $('.manga-detail-meta-line')
-      .filter((_, el) => $(el).text().includes('Tác giả'))
-      .find('a')
-      .map((_, el) => $(el).text().trim())
-      .get()
-      .join(', ');
-    const statusText = $('.manga-detail-meta-line')
-      .filter((_, el) => $(el).text().includes('Trạng thái'))
-      .text();
-    const pages = $('a[href*="chapterPage="]')
-      .map((_, el) =>
-        Number(
-          $(el)
-            .attr('href')
-            ?.match(/chapterPage=(\d+)/)?.[1],
-        ),
-      )
-      .get()
-      .filter(Number.isFinite);
-    const chapters = parseChapters($);
-    const totalPages = Math.max(1, ...pages);
-    for (let page = 2; page <= totalPages; page++) {
-      const url = new URL(novelPath, this.site);
-      url.searchParams.set('chapterPage', String(page));
-      const pageHtml = await fetchText(url.toString());
-      chapters.push(...parseChapters(load(pageHtml)));
-    }
-    const siteDescription = $('[data-description-content]').text().trim();
-    const alternateTitleValue = $('.manga-detail-meta-line')
-      .filter((_, element) =>
-        $(element)
-          .find('.manga-detail-meta-label')
-          .text()
-          .trim()
-          .startsWith('Tên khác'),
-      )
-      .find('.manga-detail-meta-value')
-      .first()
-      .text()
-      .trim();
-    const alternateTitle = alternateTitleValue
-      ? `Tên khác: ${alternateTitleValue}`
-      : '';
-    const summary = [alternateTitle, siteDescription]
-      .filter(Boolean)
-      .join('\n\n');
-    return {
-      path: novelPath,
-      name: title,
-      author,
-      cover: $('meta[property="og:image"]').attr('content'),
-      genres: $('.manga-detail-tags a')
-        .map((_, el) => $(el).text().trim())
-        .get()
-        .join(','),
-      summary,
-      status: statusOf(statusText || $('body').text()),
-      chapters: chapters.reverse(),
-    };
-  }
-
-  async parseChapter(chapterPath: string): Promise<Plugin.ChapterContent> {
-    const chapterHtml = await fetchText(`${this.site}${chapterPath}`);
-    const $ = load(chapterHtml);
-    const configNode = $('#novel-reader-config');
-    if (!configNode.length) {
-      const lock = $('.novel-reader__lock').first();
-      if (lock.length) {
-        const title = lock.find('h2').first().text().trim();
-        const description = lock
-          .find('.novel-reader__lock-description')
-          .first()
-          .text()
-          .trim();
-        if (title && description) {
-          return {
-            state: 'checkpoint',
-            type: 'novel',
-            noCache: true,
-            noPrefetch: true,
-            html: `<h2>${title}</h2>\n<p>${description}</p>`,
-          };
-        }
-      }
-      throw new Error('Không tìm thấy nội dung chương.');
-    }
-    const config = JSON.parse(configNode.text().trim()) as NovelReaderConfig;
-    const document = await openChapter(this.site, config);
-    if (document.version !== 1 || !Array.isArray(document.blocks)) {
-      throw new Error('Document chương không hợp lệ.');
-    }
-    const annotations = new Map(
-      (Array.isArray(document.annotations) ? document.annotations : [])
-        .map(
-          annotation =>
-            [String(annotation.id), String(annotation.text)] as [
-              string,
-              string,
-            ],
-        )
-        .filter(([id, text]) => id && text),
-    );
-    const assets = new Map(
-      config.assets.map(asset => [Number(asset.id), asset]),
-    );
-    const html: (string | Promise<string>)[] = [];
-
-    let orderedListNumber = 0;
-
-    for (const rawBlock of document.blocks) {
-      if (!rawBlock || typeof rawBlock !== 'object') {
-        throw new Error('Block chương không hợp lệ.');
-      }
-
-      const block = rawBlock;
-
-      switch (block.type) {
-        case 'paragraph':
-          orderedListNumber = 0;
-          html.push(`<p>${renderRuns(block, annotations)}</p>`);
-          break;
-
-        case 'heading': {
-          orderedListNumber = 0;
-          const level = Number(block.level) === 3 ? 3 : 2;
-          html.push(`<h${level}>${renderRuns(block, annotations)}</h${level}>`);
-          break;
-        }
-
-        case 'quote':
-          orderedListNumber = 0;
-          html.push(
-            `<blockquote>${renderRuns(block, annotations)}</blockquote>`,
-          );
-          break;
-
-        case 'list_item': {
-          const ordered = block.listStyle === 'ordered';
-          orderedListNumber = ordered ? orderedListNumber + 1 : 0;
-          const prefix = ordered ? `${orderedListNumber}. ` : '• ';
-          html.push(
-            `<p>${escapeHtml(prefix)}${renderRuns(block, annotations)}</p>`,
-          );
-          break;
-        }
-
-        case 'scene_break':
-          orderedListNumber = 0;
-          html.push(
-            '<p class="scene-break" style="text-align: center">* * *</p>',
-          );
-          break;
-
-        case 'image': {
-          orderedListNumber = 0;
-          const asset = assets.get(Number(block.assetId));
-          if (!asset) {
-            throw new Error('Không tìm thấy ảnh của chương.');
-          }
-          html.push(
-            decryptImage(this.site, config, asset).then(
-              image =>
-                `<img src="data:image/webp;base64,${image}" alt="Minh họa trong chương" />`,
-            ),
-          );
-
-          break;
-        }
-
-        default:
-          throw new Error('Loại block chương không được hỗ trợ.');
-      }
-    }
-
-    return {
-      state: 'ready',
-      type: 'novel',
-      html: (await Promise.all(html)).join('\n'),
-    };
-  }
+async function list(
+  ctx: Context,
+  page: number,
+  query = '',
+  values: Values = {},
+) {
+  if (query && page > 1) return { items: [], hasNextPage: false };
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  else params.set('page', String(page));
+  if (values.sort) params.set('sort', String(values.sort));
+  if (values.status) params.set('status', String(values.status));
+  if (Array.isArray(values.genre) && values.genre.length)
+    params.set('include', values.genre.join(','));
+  const items = parseItems(
+    load(await (await ctx.fetch(SITE + '/novel?' + params)).text()),
+  );
+  return { items, hasNextPage: !query && items.length > 0 };
 }
 
-export default new MoetruyenNovelPlugin();
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'moetruyen.novel',
+    name: 'Moetruyen Novel',
+    baseUrl: SITE,
+    version: '1.1.0',
+    assets: { icon: 'icon.png' },
+
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+
+    getFilters: () => filters,
+    search: ({ ctx, page, query, filters }) => list(ctx, page, query, filters),
+    async details({ ctx, path: novelPath }) {
+      const html = await (await ctx.fetch(`${SITE}${novelPath}`)).text();
+      const $ = load(html);
+      const title = $('.manga-detail-title').first().text().trim();
+      const authors = $('.manga-detail-meta-line')
+        .filter((_, el) => $(el).text().includes('Tác giả'))
+        .find('a')
+        .map((_, el) => $(el).text().trim())
+        .get()
+        .filter(Boolean);
+      const statusText = $('.manga-detail-meta-line')
+        .filter((_, el) => $(el).text().includes('Trạng thái'))
+        .text();
+      const pages = $('a[href*="chapterPage="]')
+        .map((_, el) =>
+          Number(
+            $(el)
+              .attr('href')
+              ?.match(/chapterPage=(\d+)/)?.[1],
+          ),
+        )
+        .get()
+        .filter(Number.isFinite);
+      const chapters = parseChapters($);
+      const totalPages = Math.max(1, ...pages);
+      for (let page = 2; page <= totalPages; page++) {
+        const url = new URL(novelPath, SITE);
+        url.searchParams.set('chapterPage', String(page));
+        const pageHtml = await (await ctx.fetch(url.toString())).text();
+        chapters.push(...parseChapters(load(pageHtml)));
+      }
+      const siteDescription = $('[data-description-content]').text().trim();
+      const alternateTitleValue = $('.manga-detail-meta-line')
+        .filter((_, element) =>
+          $(element)
+            .find('.manga-detail-meta-label')
+            .text()
+            .trim()
+            .startsWith('Tên khác'),
+        )
+        .find('.manga-detail-meta-value')
+        .first()
+        .text()
+        .trim();
+      return {
+        path: novelPath,
+        title,
+        authors,
+        alternativeNames: alternateTitleValue ? [alternateTitleValue] : [],
+        layout: chapters.some(ch => ch.page)
+          ? ChapterLayout.Volume
+          : ChapterLayout.Flat,
+        cover: $('meta[property="og:image"]').attr('content'),
+        genres: $('.manga-detail-tags a')
+          .map((_, el) => $(el).text().trim())
+          .get()
+          .filter(Boolean),
+        summary: siteDescription,
+        status: statusOf(statusText || $('body').text()),
+        chapters: chapters.reverse(),
+      };
+    },
+    async chapter({ ctx, path: chapterPath }) {
+      const chapterHtml = await (
+        await ctx.fetch(`${SITE}${chapterPath}`)
+      ).text();
+      const $ = load(chapterHtml);
+      const configNode = $('#novel-reader-config');
+      if (!configNode.length) {
+        const lock = $('.novel-reader__lock').first();
+        if (lock.length) {
+          const title = lock.find('h2').first().text().trim();
+          const description = lock
+            .find('.novel-reader__lock-description')
+            .first()
+            .text()
+            .trim();
+          if (title && description) {
+            return {
+              state: ChapterState.Checkpoint,
+              message: title + ' ' + description,
+              contentType: ContentType.Novel,
+              noCache: true,
+              noPrefetch: true,
+              html: `<h2>${title}</h2>\n<p>${description}</p>`,
+            };
+          }
+        }
+        throw new Error('Không tìm thấy nội dung chương.');
+      }
+      const config = JSON.parse(configNode.text().trim()) as NovelReaderConfig;
+      const document = await openChapter(SITE, config, ctx.fetch);
+      if (document.version !== 1 || !Array.isArray(document.blocks)) {
+        throw new Error('Document chương không hợp lệ.');
+      }
+      const annotations = new Map(
+        (Array.isArray(document.annotations) ? document.annotations : [])
+          .map(
+            annotation =>
+              [String(annotation.id), String(annotation.text)] as [
+                string,
+                string,
+              ],
+          )
+          .filter(([id, text]) => id && text),
+      );
+      const assets = new Map(
+        config.assets.map(asset => [Number(asset.id), asset]),
+      );
+      const html: (string | Promise<string>)[] = [];
+
+      let orderedListNumber = 0;
+
+      for (const rawBlock of document.blocks) {
+        if (!rawBlock || typeof rawBlock !== 'object') {
+          throw new Error('Block chương không hợp lệ.');
+        }
+
+        const block = rawBlock;
+
+        switch (block.type) {
+          case 'paragraph':
+            orderedListNumber = 0;
+            html.push(`<p>${renderRuns(block, annotations)}</p>`);
+            break;
+
+          case 'heading': {
+            orderedListNumber = 0;
+            const level = Number(block.level) === 3 ? 3 : 2;
+            html.push(
+              `<h${level}>${renderRuns(block, annotations)}</h${level}>`,
+            );
+            break;
+          }
+
+          case 'quote':
+            orderedListNumber = 0;
+            html.push(
+              `<blockquote>${renderRuns(block, annotations)}</blockquote>`,
+            );
+            break;
+
+          case 'list_item': {
+            const ordered = block.listStyle === 'ordered';
+            orderedListNumber = ordered ? orderedListNumber + 1 : 0;
+            const prefix = ordered ? `${orderedListNumber}. ` : '• ';
+            html.push(
+              `<p>${escapeHtml(prefix)}${renderRuns(block, annotations)}</p>`,
+            );
+            break;
+          }
+
+          case 'scene_break':
+            orderedListNumber = 0;
+            html.push(
+              '<p class="scene-break" style="text-align: center">* * *</p>',
+            );
+            break;
+
+          case 'image': {
+            orderedListNumber = 0;
+            const asset = assets.get(Number(block.assetId));
+            if (!asset) {
+              throw new Error('Không tìm thấy ảnh của chương.');
+            }
+            html.push(
+              decryptImage(SITE, config, asset, ctx.fetch).then(
+                image =>
+                  `<img src="data:image/webp;base64,${image}" alt="Minh họa trong chương" />`,
+              ),
+            );
+
+            break;
+          }
+
+          default:
+            throw new Error('Loại block chương không được hỗ trợ.');
+        }
+      }
+
+      return {
+        state: ChapterState.Ready,
+        contentType: ContentType.Novel,
+        html: (await Promise.all(html)).join('\n'),
+      };
+    },
+  },
+  events => {
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, action }) =>
+      list(ctx, page, '', {
+        sort:
+          action.type === HomepageType.Latest ? 'updated_desc' : 'views_desc',
+      }),
+    );
+  },
+);

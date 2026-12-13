@@ -1,16 +1,24 @@
-import { fetchApi } from '@libs/fetch';
-import { type Filters, FilterTypes } from '@libs/filterInputs';
 import {
   checkResponse,
   createPluginError,
   PluginError,
 } from '@libs/pluginError';
-import { storage } from '@libs/storage';
-import { NekoriBasePlugin } from '@nekori/plugin';
-import { ContentType } from '@nekori/pluginMetadata';
+import {
+  ChapterLayout,
+  type ChapterResult,
+  ChapterState,
+  ContentType,
+  type Context,
+  definePlugin,
+  type Details,
+  HomepageType,
+  InputType,
+  NekoriEvents,
+  type Page,
+  type Values,
+  type Work,
+} from '@nekori/api/plugin';
 import { encodeHtmlEntities } from '@nekori/utils';
-
-import type { Plugin } from '@/types/plugin';
 
 const API = 'https://api.dailymotion.com';
 const PLAYER = 'https://geo.dailymotion.com';
@@ -45,7 +53,7 @@ type Video = {
   description?: string | null;
 };
 
-function playableItem(video: Video | null): Plugin.NovelItem | undefined {
+function playableItem(video: Video | null): Work | undefined {
   if (
     !video ||
     !/^x[a-z0-9]+$/.test(video.id) ||
@@ -62,48 +70,15 @@ function playableItem(video: Video | null): Plugin.NovelItem | undefined {
   const cover = video.thumbnail_480_url?.startsWith('https://')
     ? video.thumbnail_480_url
     : undefined;
-  return { name, path: `/video/${video.id}`, cover };
+  return { title: name, path: `/video/${video.id}`, cover };
 }
 
-class DailymotionPlugin extends NekoriBasePlugin {
-  id = 'dailymotion.com';
-  name = 'Dailymotion';
-  icon = 'icon.png';
-  site = 'https://www.dailymotion.com';
-  version = '1.1.0';
-  minApiVersion = 2;
-  contentType = ContentType.VIDEO;
-
-  filters = {
-    category: {
-      type: FilterTypes.Picker,
-      label: 'Thể loại',
-      value: '',
-      options: [
-        { label: 'Tất cả', value: '' },
-        { label: 'Phim', value: 'shortfilms' },
-        { label: 'Truyền hình', value: 'tv' },
-        { label: 'Giải trí', value: 'fun' },
-        { label: 'Âm nhạc', value: 'music' },
-        { label: 'Thể thao', value: 'sport' },
-        { label: 'Tin tức', value: 'news' },
-      ],
-    },
-  } satisfies Filters;
-
-  pluginSettings: Plugin.PluginSettings = {
-    playerId: { label: 'Player ID từ Dailymotion Studio', value: '' },
-    videoLanguage: {
-      type: 'Select',
-      label: 'Video language',
-      value: DEFAULT_LANGUAGE,
-      options: LANGUAGES,
-    },
-  };
+class Dailymotion {
+  constructor(private readonly ctx: Context) {}
 
   private async getJson<T>(endpoint: string, params: URLSearchParams) {
     const response = checkResponse(
-      await fetchApi(`${API}${endpoint}?${params}`, {
+      await this.ctx.fetch(`${API}${endpoint}?${params}`, {
         headers: { Accept: 'application/json' },
       }),
     );
@@ -113,11 +88,11 @@ class DailymotionPlugin extends NekoriBasePlugin {
   private async listVideos(
     pageNo: number,
     query: Record<string, string>,
-  ): Promise<Plugin.NovelItem[]> {
+  ): Promise<Page<Work>> {
     if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > MAX_PAGE) {
-      return [];
+      return { items: [], hasNextPage: false };
     }
-    const setting: unknown = storage.get('videoLanguage');
+    const setting: unknown = this.ctx.settings.videoLanguage;
     const language =
       LANGUAGES.find(option => option.value === setting)?.value ??
       DEFAULT_LANGUAGE;
@@ -130,39 +105,34 @@ class DailymotionPlugin extends NekoriBasePlugin {
       ...query,
     });
     if (language !== 'all') params.set('languages', language);
-    const { list } = await this.getJson<{ list?: (Video | null)[] }>(
-      '/videos',
-      params,
-    );
+    const { list, has_more } = await this.getJson<{
+      list?: (Video | null)[];
+      has_more?: boolean;
+    }>('/videos', params);
     if (!Array.isArray(list)) {
       throw createPluginError(PluginError.InvalidResponse);
     }
-    const items = new Map<string, Plugin.NovelItem>();
+    const items = new Map<string, Work>();
     for (const video of list) {
       if (language !== 'all' && video?.language !== language) continue;
       const item = playableItem(video);
       if (item) items.set(item.path, item);
     }
-    return [...items.values()];
+    return {
+      items: [...items.values()],
+      hasNextPage: pageNo < MAX_PAGE && (has_more ?? list.length === 24),
+    };
   }
 
-  popularNovels(
-    pageNo: number,
-    options: Plugin.PopularNovelsOptions<typeof this.filters>,
-  ): Promise<Plugin.NovelItem[]> {
-    const query = { sort: options.showLatestNovels ? 'recent' : 'visited' };
-    const category = options.filters?.category?.value;
+  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
+    const query: Record<string, string> = term
+      ? { search: term }
+      : { sort: latest ? 'recent' : 'visited' };
+    const category = filters.category as string;
     return this.listVideos(
       pageNo,
-      category && this.filters.category.options.some(o => o.value === category)
-        ? { ...query, channel: category }
-        : query,
+      category ? { ...query, channel: category } : query,
     );
-  }
-
-  async searchNovels(searchTerm: string, pageNo: number) {
-    const search = searchTerm.trim();
-    return search ? this.listVideos(pageNo, { search }) : [];
   }
 
   private async loadVideo(path: string) {
@@ -182,38 +152,39 @@ class DailymotionPlugin extends NekoriBasePlugin {
     return { item, video };
   }
 
-  async parseNovel(path: string): Promise<Plugin.SourceNovel> {
+  async details(path: string): Promise<Details> {
     const { item, video } = await this.loadVideo(path);
     return {
+      layout: ChapterLayout.Flat,
       ...item,
-      author: video['owner.screenname'] ?? undefined,
-      genres: video['channel.name'] ?? undefined,
+      authors: video['owner.screenname'] ? [video['owner.screenname']] : [],
+      genres: video['channel.name'] ? [video['channel.name']] : [],
       summary: video.description ?? undefined,
-      chapters: [{ name: item.name, path: item.path }],
+      chapters: [{ title: item.title, path: item.path }],
     };
   }
 
-  async parseChapter(path: string): Promise<Plugin.ChapterContent> {
+  async chapter(path: string): Promise<ChapterResult> {
     const { video } = await this.loadVideo(path);
-    const setting: unknown = storage.get('playerId');
+    const setting: unknown = this.ctx.settings.playerId;
     const playerId = typeof setting === 'string' ? setting.trim() : '';
     if (!/^[a-z0-9]+$/i.test(playerId)) {
       const message =
         'Nhập Player ID từ Dailymotion Studio trong cài đặt nguồn.';
-      const watchUrl = encodeHtmlEntities(this.resolveUrl(path));
+      const watchUrl = encodeHtmlEntities(this.ctx.baseUrl + path);
       return {
-        state: 'checkpoint',
-        type: 'video',
+        state: ChapterState.Checkpoint,
+        contentType: ContentType.Video,
         noCache: true,
         noPrefetch: true,
-        checkpointMessage: message,
+        message,
         html: `<p>${message}</p><p><a href="${watchUrl}">Xem trên Dailymotion</a></p>`,
       };
     }
     const url = `${PLAYER}/player/${playerId}.html?video=${video.id}`;
     return {
-      state: 'ready',
-      type: 'video',
+      state: ChapterState.Ready,
+      contentType: ContentType.Video,
       noCache: true,
       noPrefetch: true,
       html: [
@@ -225,4 +196,73 @@ class DailymotionPlugin extends NekoriBasePlugin {
   }
 }
 
-export default new DailymotionPlugin();
+async function listing(
+  ctx: Context,
+  page: number,
+  filters: Values,
+  query = '',
+  latest = false,
+) {
+  return new Dailymotion(ctx).browse(page, filters, query.trim(), latest);
+}
+export default definePlugin(
+  {
+    apiVersion: 3,
+    id: 'dailymotion.com',
+    name: 'Dailymotion',
+    version: '1.2.0',
+    baseUrl: 'https://www.dailymotion.com',
+    assets: { icon: 'icon.png' },
+    defaultContentType: ContentType.Video,
+    renderHomepage: () => [
+      { type: HomepageType.Popular },
+      { type: HomepageType.Latest },
+    ],
+    getFilters() {
+      return [
+        {
+          key: 'category',
+          label: 'Thể loại',
+          type: InputType.Picker,
+          defaultValue: '',
+          options: [
+            { label: 'Tất cả', value: '' },
+            { label: 'Phim', value: 'shortfilms' },
+            { label: 'Truyền hình', value: 'tv' },
+            { label: 'Giải trí', value: 'fun' },
+            { label: 'Âm nhạc', value: 'music' },
+            { label: 'Thể thao', value: 'sport' },
+            { label: 'Tin tức', value: 'news' },
+          ],
+        },
+      ];
+    },
+    getSettings: () => [
+      {
+        key: 'playerId',
+        label: 'Player ID từ Dailymotion Studio',
+        type: InputType.Text,
+        defaultValue: '',
+      },
+      {
+        key: 'videoLanguage',
+        label: 'Video language',
+        type: InputType.Picker,
+        defaultValue: DEFAULT_LANGUAGE,
+        options: LANGUAGES,
+      },
+    ],
+    search: ({ ctx, page, filters, query }) =>
+      listing(ctx, page, filters, query),
+    details: ({ ctx, path }) => new Dailymotion(ctx).details(path),
+
+    chapter: ({ ctx, path }) => new Dailymotion(ctx).chapter(path),
+  },
+  events => {
+    events.handle(
+      NekoriEvents.HomepageAction,
+      ({ ctx, page, filters, action }) =>
+        listing(ctx, page, filters, '', action.type === HomepageType.Latest),
+    );
+  },
+);

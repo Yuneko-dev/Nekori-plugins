@@ -1,64 +1,112 @@
-import { storage } from '@libs/storage';
-import { CheckedState } from '@radix-ui/react-checkbox';
+import type { InputEnvelope } from '@nekori/api';
+import type { InputValue, SettingNode } from '@nekori/api/plugin';
 import { Check } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
+import { InputFields } from '@/components/filters/input-fields';
+import { PluginErrorAlert } from '@/components/plugin-error-alert';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
-import useDebounce from '@/hooks/useDebounce';
 import { useAppStore } from '@/store';
 
 export default function SettingsSection() {
-  const [cookies, setCookies] = useState('');
-  const [useUserAgent, setUseUserAgent] = useState<CheckedState>(true);
+  const [requestConfig, setRequestConfig] = useState<{
+    userAgent: string;
+    useUserAgent: boolean;
+  }>();
+  const [requestError, setRequestError] = useState<unknown>();
   const [loading, setLoading] = useState(false);
   const [alertVisible, setAlertVisible] = useState(false);
-  const [initialLoaded, setInitialLoaded] = useState(false);
-
-  const debouncedCookies = useDebounce(cookies, 500);
 
   const plugin = useAppStore(state => state.plugin);
-  const [pluginSettingValues, setPluginSettingValues] = useState<
-    Record<string, any>
-  >({});
+  const [inputs, setInputs] = useState<InputEnvelope<SettingNode>>();
+  const [settingsError, setSettingsError] = useState<unknown>();
+  const [saving, setSaving] = useState(false);
+  const revision = useRef(0);
+  const queue = useRef(Promise.resolve());
 
   useEffect(() => {
-    if (plugin?.pluginSettings) {
-      const vals: Record<string, any> = {};
-      Object.entries(plugin.pluginSettings).forEach(([key, setting]) => {
-        const stored = storage.get(key);
-        vals[key] = stored !== undefined ? stored : setting.value;
+    const id = ++revision.current;
+    setInputs(undefined);
+    setSaving(false);
+    setSettingsError(undefined);
+    if (!plugin) return;
+    queue.current = plugin
+      .settings()
+      .then(data => {
+        if (revision.current === id) setInputs(data);
+      })
+      .catch(error => {
+        if (revision.current === id) setSettingsError(error);
       });
-      setPluginSettingValues(vals);
-    }
+    return () => {
+      ++revision.current;
+    };
   }, [plugin]);
 
-  const handlePluginSettingChange = (key: string, value: any) => {
-    setPluginSettingValues(prev => ({ ...prev, [key]: value }));
-    storage.set(key, value);
-    setAlertVisible(true);
+  const handlePluginSettingChange = (key: string, value: InputValue) => {
+    if (!plugin) return;
+    const id = ++revision.current;
+    setInputs(
+      current =>
+        current && { ...current, values: { ...current.values, [key]: value } },
+    );
+    setSaving(true);
+    setSettingsError(undefined);
+    // Persist every edit in order. Only the last response may replace the live form.
+    queue.current = queue.current.then(async () => {
+      try {
+        await plugin.settingSet({ storageKey: key, value });
+        if (revision.current !== id) return;
+        const refreshed = await plugin.settings();
+        if (revision.current === id) {
+          setInputs(refreshed);
+          setAlertVisible(true);
+        }
+      } catch (error) {
+        if (revision.current !== id) return;
+        setSettingsError(error);
+        const persisted = await plugin.settings().catch(() => undefined);
+        if (revision.current === id && persisted) setInputs(persisted);
+      } finally {
+        if (revision.current === id) setSaving(false);
+      }
+    });
   };
 
   useEffect(() => {
-    window
-      .electronAPI!.invoke('settings:get')
-      .then((data: any) => {
-        if (data.cookies !== undefined) setCookies(data.cookies || '');
-        if (data.useUserAgent !== undefined) setUseUserAgent(data.useUserAgent);
+    if (!window.electronAPI) return;
+    let active = true;
+    window.electronAPI
+      .invoke('settings:get')
+      .then(data => {
+        if (active) setRequestConfig(data);
       })
-      .catch((err: any) => console.error('Failed to load settings:', err))
-      .finally(() => setInitialLoaded(true));
+      .catch(error => {
+        if (active) setRequestError(error);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const changeUserAgent = async (useUserAgent: boolean) => {
+    if (!window.electronAPI) return;
+    setLoading(true);
+    setRequestError(undefined);
+    try {
+      setRequestConfig(
+        await window.electronAPI.invoke('settings:set', { useUserAgent }),
+      );
+      setAlertVisible(true);
+    } catch (error) {
+      setRequestError(error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (alertVisible) {
@@ -66,22 +114,6 @@ export default function SettingsSection() {
       return () => clearTimeout(id);
     }
   }, [alertVisible]);
-
-  useEffect(() => {
-    if (!initialLoaded) return;
-    setLoading(true);
-
-    const settingsData = {
-      cookies: debouncedCookies,
-      useUserAgent: useUserAgent === true,
-    };
-
-    window
-      .electronAPI!.invoke('settings:set', settingsData)
-      .then(() => setAlertVisible(true))
-      .catch((error: any) => console.error('Failed to save settings:', error))
-      .finally(() => setLoading(false));
-  }, [debouncedCookies, useUserAgent, initialLoaded]);
 
   return (
     <div className="space-y-6">
@@ -100,215 +132,60 @@ export default function SettingsSection() {
               Settings are automatically saved
             </p>
           </div>
-          {loading && (
+          {(loading || saving) && (
             <div className="text-sm text-muted-foreground">Saving...</div>
           )}
         </div>
 
         <div className="space-y-6">
-          {/* Plugin Settings Section */}
-          {plugin &&
-            plugin.pluginSettings &&
-            Object.keys(plugin.pluginSettings).length > 0 && (
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="h-px flex-1 bg-border"></div>
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                    Plugin Settings
-                  </h3>
-                  <div className="h-px flex-1 bg-border"></div>
-                </div>
-
-                <div className="space-y-6">
-                  {Object.entries(plugin.pluginSettings).map(
-                    ([key, setting]) => {
-                      const val = pluginSettingValues[key];
-
-                      if (setting.type === 'Switch') {
-                        return (
-                          <div
-                            key={key}
-                            className="flex items-center justify-between"
-                          >
-                            <Label
-                              htmlFor={`plugin-setting-${key}`}
-                              className="font-semibold text-foreground"
-                            >
-                              {setting.label}
-                            </Label>
-                            <Switch
-                              id={`plugin-setting-${key}`}
-                              checked={val === true}
-                              onCheckedChange={checked =>
-                                handlePluginSettingChange(key, checked)
-                              }
-                            />
-                          </div>
-                        );
-                      }
-
-                      if (setting.type === 'Text' || !setting.type) {
-                        return (
-                          <div key={key} className="space-y-2">
-                            <Label
-                              htmlFor={`plugin-setting-${key}`}
-                              className="font-semibold text-foreground"
-                            >
-                              {setting.label}
-                            </Label>
-                            <Input
-                              id={`plugin-setting-${key}`}
-                              value={val || ''}
-                              onChange={e =>
-                                handlePluginSettingChange(key, e.target.value)
-                              }
-                            />
-                          </div>
-                        );
-                      }
-
-                      if (setting.type === 'Select') {
-                        return (
-                          <div key={key} className="space-y-2">
-                            <Label
-                              htmlFor={`plugin-setting-${key}`}
-                              className="font-semibold text-foreground"
-                            >
-                              {setting.label}
-                            </Label>
-                            <Select
-                              value={String(val)}
-                              onValueChange={v =>
-                                handlePluginSettingChange(key, v)
-                              }
-                            >
-                              <SelectTrigger id={`plugin-setting-${key}`}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {setting.options.map((opt: any) => (
-                                  <SelectItem key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        );
-                      }
-
-                      if (setting.type === 'CheckboxGroup') {
-                        const selectedVals = Array.isArray(val) ? val : [];
-                        return (
-                          <div key={key} className="space-y-3">
-                            <Label className="font-semibold text-foreground">
-                              {setting.label}
-                            </Label>
-                            <div className="space-y-2">
-                              {setting.options.map((opt: any) => {
-                                const isChecked = selectedVals.includes(
-                                  opt.value,
-                                );
-                                return (
-                                  <div
-                                    key={opt.value}
-                                    className="flex items-center gap-2"
-                                  >
-                                    <Checkbox
-                                      id={`plugin-setting-${key}-${opt.value}`}
-                                      checked={isChecked}
-                                      onCheckedChange={checked => {
-                                        const newArr = checked
-                                          ? [...selectedVals, opt.value]
-                                          : selectedVals.filter(
-                                              (v: string) => v !== opt.value,
-                                            );
-                                        handlePluginSettingChange(key, newArr);
-                                      }}
-                                    />
-                                    <Label
-                                      htmlFor={`plugin-setting-${key}-${opt.value}`}
-                                      className="text-sm cursor-pointer"
-                                    >
-                                      {opt.label}
-                                    </Label>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      return null;
-                    },
-                  )}
-                </div>
-              </div>
-            )}
-          {/* Request Configuration Section */}
-          <div>
-            <div className="flex items-center gap-2 mb-4">
-              <div className="h-px flex-1 bg-border"></div>
+          <PluginErrorAlert error={settingsError} />
+          {plugin && !inputs && !settingsError && (
+            <p role="status">Loading plugin settings...</p>
+          )}
+          {plugin && !!inputs?.definitions.length && (
+            <div className="space-y-6">
+              <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                Plugin Settings
+              </h3>
+              <InputFields
+                plugin={plugin}
+                kind="setting"
+                definitions={inputs.definitions}
+                values={inputs.values}
+                set={handlePluginSettingChange}
+              />
+            </div>
+          )}
+          <PluginErrorAlert error={requestError} />
+          {requestConfig && (
+            <div className="space-y-3">
               <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
                 Request Configuration
               </h3>
-              <div className="h-px flex-1 bg-border"></div>
-            </div>
-
-            <div className="space-y-6">
-              {/* User Agent */}
-              <div className="space-y-2">
-                <Label className="font-semibold text-foreground">
-                  Browser User Agent
-                </Label>
-                <div className="flex items-center gap-3">
-                  <Input
-                    value={navigator.userAgent}
-                    disabled
-                    className="font-mono text-xs flex-1 opacity-60"
-                    title={navigator.userAgent}
-                  />
-                  <div className="flex items-center gap-2 whitespace-nowrap">
-                    <Checkbox
-                      id="use-ua"
-                      checked={useUserAgent}
-                      onCheckedChange={setUseUserAgent}
-                    />
-                    <Label
-                      htmlFor="use-ua"
-                      className="text-sm text-foreground cursor-pointer"
-                    >
-                      Use
-                    </Label>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Enable to send your browser's user agent with requests
-                </p>
-              </div>
-
-              {/* Cookies */}
-              <div className="space-y-2">
-                <Label
-                  htmlFor="cookies"
-                  className="font-semibold text-foreground"
-                >
-                  Cookies
-                </Label>
-                <Input
-                  id="cookies"
-                  value={cookies}
-                  onChange={e => setCookies(e.target.value.trim())}
-                  placeholder="Enter cookies (optional)..."
-                  className="font-mono text-xs"
+              <div className="flex items-center gap-3">
+                <Checkbox
+                  id="use-ua"
+                  checked={requestConfig.useUserAgent}
+                  disabled={loading}
+                  onCheckedChange={v => void changeUserAgent(v === true)}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Additional cookies to send with requests (optional)
-                </p>
+                <Label htmlFor="use-ua">
+                  Use the mobile user agent for requests
+                </Label>
               </div>
+              <Input
+                aria-label="Mobile user agent"
+                value={requestConfig.userAgent}
+                disabled
+                className="font-mono text-xs opacity-60"
+                title={requestConfig.userAgent}
+              />
+              <p className="text-xs text-muted-foreground">
+                Cookies are managed by the Electron session and the plugin
+                cookie API.
+              </p>
             </div>
-          </div>
+          )}
         </div>
       </Card>
     </div>

@@ -2,12 +2,19 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
+import process from 'node:process';
 
 const { nekoriRevisions } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const [directory, expected] of [
   ['../NekoriAPI', nekoriRevisions.api],
   ['../NekoriReader', nekoriRevisions.reader],
 ]) {
+  if (directory === '../NekoriAPI' && process.env.NEKORI_LOCAL_API === '1') {
+    console.warn(
+      'Using explicitly selected local NekoriAPI edits; release pin is unchanged.',
+    );
+    continue;
+  }
   if (!existsSync(resolve(directory, '.git')))
     throw new Error(
       'Missing ' + directory + '. Follow the setup steps in README.md.',

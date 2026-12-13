@@ -22,6 +22,7 @@ const LNREADER_IMPORTS = [
 ];
 
 const NEKORI_IMPORTS = [
+  '@nekori/webview',
   '@nekori/cookie',
   '@nekori/plugin',
   '@nekori/pluginMetadata',

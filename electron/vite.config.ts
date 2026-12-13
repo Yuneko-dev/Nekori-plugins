@@ -36,6 +36,7 @@ const merged = mergeConfig(
           '**/.js/plugin-check-regression-*/**',
           '**/.js/check-profile-*',
           '**/.js/check-profile-*/**',
+          '**/.js/webview-check/**',
         ],
       },
     },

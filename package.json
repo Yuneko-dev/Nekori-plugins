@@ -5,10 +5,12 @@
   "main": "index.js",
   "type": "module",
   "nekoriRevisions": {
-    "api": "1dffbb0fd1ef3b92a79d0c0cf91b41f0dd52e179",
+    "api": "5041238b7f4294ab74931b8ff151dd31187db117",
     "reader": "5ace328fca79b005c72c2d93125c41db6c55df26"
   },
   "scripts": {
+    "dev:local-api": "node scripts/local-api-dev.js",
+    "test:webview": "node scripts/check-webview.js",
     "clean:multisrc": "node scripts/clean-multisrc.js",
     "dev": "npm run build:dev && cd electron && vite",
     "build:dev": "node scripts/v3-dev.js build:prepare",

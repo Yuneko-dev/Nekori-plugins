@@ -28,6 +28,7 @@ import {
   httpsUrl,
   pageOf,
 } from './utils';
+import { webviewDemo } from './webview-demo';
 
 // Mẫu chạy ngoại tuyến mặc định. Xem README.md để thử ngay mà không xuất bản.
 const baseUrl = 'https://books.example.invalid';
@@ -120,7 +121,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'template.id',
     name: 'Nekori V3 · Mẫu thực hành',
-    version: '1.1.0',
+    version: '1.2.0',
     baseUrl,
     // Hai địa chỉ base hợp lệ đã được cấp quyền. Chỉ thêm origin ngoài hai địa chỉ đó.
     // Áp dụng cho cookie và origin chương, không phải danh sách chặn fetch thông thường.
@@ -225,6 +226,15 @@ export default definePlugin(
       if (!row) throw new Error('Chương không thuộc tác phẩm này');
       const state = ChapterState.Ready;
       const contentType = row.contentType;
+      if (book.path === '/library/webview') {
+        return {
+          state,
+          contentType,
+          noCache: true,
+          noPrefetch: true,
+          html: await webviewDemo(ctx, row.number ?? 1),
+        };
+      }
       if (contentType === ContentType.Video) {
         // Không tự tải video bên ngoài. Nhập URL thử nghiệm trong Cài đặt.
         const clip = String(ctx.settings.clip).trim();

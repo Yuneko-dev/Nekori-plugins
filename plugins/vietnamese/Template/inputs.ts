@@ -17,6 +17,12 @@ export const genres = options(books.flatMap(book => book.genres));
 
 const baseSettings: SettingNode[] = [
   {
+    type: T.Text,
+    key: 'webviewUrl',
+    label: 'Trang để thử WebView (URL HTTPS)',
+    defaultValue: '',
+  },
+  {
     type: T.Picker,
     key: 'site',
     label: 'Địa chỉ (khởi động lại để áp dụng)',

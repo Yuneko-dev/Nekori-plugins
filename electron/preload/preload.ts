@@ -12,10 +12,13 @@ const ALLOWED_CHANNELS = [
   'settings:set',
   'settings:get-user-agent',
   'preview:open',
+  'webview:open',
+  'webview:command',
+  'webview:close',
 ] as const;
 
 // Main -> renderer pushes the renderer is allowed to subscribe to.
-const ALLOWED_EVENTS = ['preview:refetch'] as const;
+const ALLOWED_EVENTS = ['preview:refetch', 'webview:closed'] as const;
 
 contextBridge.exposeInMainWorld('electronAPI', {
   invoke: (channel: string, ...args: unknown[]) => {

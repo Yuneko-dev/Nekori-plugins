@@ -16,6 +16,7 @@ import * as utils from '@/nekori/utils';
 
 import { createFetchHelpers, electronFetch } from './fetch';
 import { cookieBindings } from './v3-cookies';
+import { electronWebViewBackend } from './webview';
 
 export type DevEntry = Pick<
   RuntimeMetadata,
@@ -79,6 +80,7 @@ function journal(store: Persistence) {
 export function createDevHost(store: Persistence = localStorage) {
   const { storage, predecessor } = journal(store);
   const runtime = init({
+    webview: electronWebViewBackend,
     v3Only: true,
     // TODO(hostPermissions): match Android's locked-off control until the optional checks are ready.
     // This flag does not sandbox general fetch or Chromium networking.

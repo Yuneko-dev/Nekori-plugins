@@ -10,6 +10,23 @@ import {
 // Dữ liệu mẫu cố định để có thể thử mọi thao tác mà không cần trang web.
 export const books = [
   {
+    path: '/library/webview',
+    title: 'Phòng thực hành WebView',
+    color: '#087770',
+    contentType: ContentType.Novel,
+    author: 'Nekori',
+    layout: ChapterLayout.Flat,
+    genres: ['Công cụ'],
+    rating: 5,
+    date: '2026-12-13T00:00:00.000Z',
+    types: [
+      ContentType.Novel,
+      ContentType.Novel,
+      ContentType.Novel,
+      ContentType.Novel,
+    ],
+  },
+  {
     path: '/library/sky',
     title: 'Bầu trời tháng tư',
     color: '#087770',
@@ -61,7 +78,15 @@ export function chapters(
     path: book.path + '/' + (i + 1),
     number: i + 1,
     ...(cover ? { cover } : {}),
-    title: 'Chương ' + (i + 1) + ' · ' + contentType,
+    title:
+      book.path === '/library/webview'
+        ? [
+            'DOM động và document-start',
+            'WASM: 20 + 22 = 42',
+            'Hiện, tương tác và ẩn WebView',
+            'Tải trang HTTPS của bạn',
+          ][i]
+        : 'Chương ' + (i + 1) + ' · ' + contentType,
     releasedAt: book.date,
     scanlators: ['Nhóm mẫu'],
     contentType,

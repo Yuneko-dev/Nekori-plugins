@@ -24,4 +24,4 @@ jobs:
       - uses: ./Nekori-plugins/.github/actions/setup-v3
 
       - name: Check Code Formatting
-        run: npx prettier --check "./**/*.{ts,tsx,js,css}"
+        run: npm run format:check

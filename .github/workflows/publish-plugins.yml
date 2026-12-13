@@ -12,6 +12,11 @@ on:
       - 'package*.json'
       - 'scripts/**'
       - 'src/**'
+      - 'electron/**'
+      - 'tsconfig*.json'
+      - 'eslint*'
+      - 'eslint/**'
+      - '.prettier*'
       - '.github/actions/setup-v3/**'
       - '.github/workflows/publish-plugins.yml'
 
@@ -34,14 +39,14 @@ jobs:
           path: Nekori-plugins
           persist-credentials: false
       - uses: ./Nekori-plugins/.github/actions/setup-v3
-      - name: Check V3 release guards with offline fixtures
-        run: node --test scripts/test-v3-release.mjs
-      - name: Build all active plugins as V3 JavaScript
-        run: npm run build:full
-      - name: Validate the catalogue and emitted assets
-        run: npm run test:build
-      - name: Check plugin behavior against built JS
-        run: node --test scripts/test-v3-sources*.mjs
+      - name: Check formatting, lint and types before publishing from master
+        if: github.event_name == 'push'
+        run: |
+          npm run format:check
+          npm run lint
+          npm run type-check
+      - name: Test V3 guards and Template, build and verify all sources
+        run: npm run test:release
       - name: Stage only verified V3 bundles and referenced assets
         id: stage
         run: node scripts/stage-v3-release.js
@@ -57,8 +62,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
-      github.repository == 'Yuneko-dev/Nekori-plugins' &&
-      vars.NEKORI_V3_RELEASE_ENABLED == 'true'
+      github.repository == 'Yuneko-dev/Nekori-plugins'
     runs-on: ubuntu-latest
     permissions:
       contents: write

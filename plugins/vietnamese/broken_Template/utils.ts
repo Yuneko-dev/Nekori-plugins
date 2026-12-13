@@ -77,7 +77,7 @@ export function chapters(
   return book.types.map((contentType, i) => ({
     path: book.path + '/' + (i + 1),
     number: i + 1,
-      ...(cover ? { cover, coverAspectRatio: [1, 16 / 9, 2 / 3][i % 3] } : {}),
+    ...(cover ? { cover, coverAspectRatio: [1, 16 / 9, 2 / 3][i % 3] } : {}),
     title:
       book.path === '/library/webview'
         ? [

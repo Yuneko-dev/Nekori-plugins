@@ -75,7 +75,7 @@ local development only. Do not weaken the release pin checks.
    `USER_CONTENT_BASE` for release. Local publish scripts only stage artifacts.
    [CI](.github/workflows/publish-plugins.yml) publishes verified indexes,
    bundles and referenced assets to `nekori/v3` only on a qualifying canonical
-   `master` push with `NEKORI_V3_RELEASE_ENABLED=true`. Keep V2 separate.
+   `master` push after the build checks pass. Keep V2 separate.
 
 ## Verification
 

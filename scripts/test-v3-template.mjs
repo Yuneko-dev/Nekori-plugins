@@ -98,12 +98,20 @@ const list = (action, page = 1) => source.homepageAction({ action, page });
 const first = await list(cards[0]);
 const last = await list(cards[0], 2);
 assert(first.hasNextPage && !last.hasNextPage);
-const [sky, sea, moon] = [...first.items, ...last.items].map(book => book.path);
+const webview = '/library/webview';
+const sky = '/library/sky';
+const sea = '/library/sea';
+const moon = '/library/moon';
+assert.deepEqual(first.items.map(book => book.path), [webview, sky]);
+assert.deepEqual(last.items.map(book => book.path), [sea, moon]);
 assert.equal((await list(cards[1])).items[0].path, moon);
 const { type, value } = cards[2];
+const custom = await list({ type, value });
+assert.equal(custom.hasNextPage, true);
+assert.deepEqual(custom.items.map(row => row.path), [webview, sea]);
 assert.deepEqual(
-  (await list({ type, value })).items.map(row => row.path),
-  [sea, moon],
+  (await list({ type, value }, 2)).items.map(row => row.path),
+  [moon],
 );
 
 const inputs = [
@@ -131,7 +139,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   await search('', { count: 3, since: '2026-01-01T00:00:00.000Z' }),
-  [moon],
+  [webview, moon],
 );
 assert.deepEqual(await search('absent'), []);
 for (const [filterKey, query] of [

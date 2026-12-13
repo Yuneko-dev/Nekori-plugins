@@ -11,8 +11,8 @@ and checker load the compiled plugins through [NekoriAPI](https://github.com/Yun
 - Setup for [Dailymotion](plugins/multi/Dailymotion/README.md), [OneDrive](plugins/multi/OneDrive/README.md) and [YouTube](plugins/multi/YouTube/README.md)
 
 Use a V3-capable host. The V3 release target is `nekori/v3/.dist/index.min.json`
-on the raw repository host; publication is gated. The older `nekori/v1.0.0`
-feed is separate. Neither the package version nor the legacy class declarations
+on the raw repository host. The older `nekori/v1.0.0` feed is frozen.
+Neither the package version nor the legacy class declarations
 select a V3 runtime. This build does not generate V1/V2 or vanilla LNReader plugins.
 
 ## Development
@@ -135,10 +135,10 @@ Both checkers support `--dns-mode secure|automatic|off`, `--doh HTTPS_URL` and
 `master` or `refactor`, manual dispatch and matching `master` pushes. It runs the
 release fixture, strict build, asset checks and source fixtures. It stages the
 indexes, current JS bundles and referenced assets only. Local `publish:plugins`
-and `publish:plugins:windows` scripts also **stage locally**. Only a qualifying
-push to `master` in `Yuneko-dev/Nekori-plugins` with repository variable
-`NEKORI_V3_RELEASE_ENABLED=true` can publish via the workflow, fast-forwarding
-`nekori/v3`. Raising a plugin's version signals updates to clients; the index
+and `publish:plugins:windows` scripts also **stage locally**. Only matching
+pushes to `master` in `Yuneko-dev/Nekori-plugins` publish automatically after
+checks pass. The first publication creates `nekori/v3`; later publications
+fast-forward it. Raising a plugin's version signals updates to clients; the index
 is a complete snapshot, with no incremental version filter.
 
 ## License and attribution

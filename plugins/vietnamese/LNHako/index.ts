@@ -203,14 +203,14 @@ export default definePlugin(
               .text()
               .trim()
               .replace(/:$/, '');
-              
+
             if (factName.toLowerCase().includes('tên khác')) {
               novel.alternativeNames = $(el)
                 .find('.fact-value .block')
                 .map((_, item) => $(item).text().trim())
                 .get()
                 .filter(Boolean);
-              return "";
+              return '';
             }
             const factValue = htmlToMarkdown(
               $(el).find('.fact-value').html() || '',
@@ -536,23 +536,20 @@ export default definePlugin(
     },
   },
   events => {
-    events.handle(
-      NekoriEvents.HomepageAction,
-      ({ ctx, action, page }) => {
-        const url = new URL(ctx.baseUrl + '/tim-kiem-nang-cao');
-        switch (action.type) {
-          case HomepageType.Popular:
-            url.search = 'sapxep=top&seriestype=0';
-            break;
-          case HomepageType.Latest:
-            url.search = 'sapxep=capnhat&seriestype=0';
-            break;
-          case HomepageType.Custom:
-            url.search = action.value;
-            break;
-        }
-        return list(ctx, url, page);
-      },
-    );
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, action, page }) => {
+      const url = new URL(ctx.baseUrl + '/tim-kiem-nang-cao');
+      switch (action.type) {
+        case HomepageType.Popular:
+          url.search = 'sapxep=top&seriestype=0';
+          break;
+        case HomepageType.Latest:
+          url.search = 'sapxep=capnhat&seriestype=0';
+          break;
+        case HomepageType.Custom:
+          url.search = action.value;
+          break;
+      }
+      return list(ctx, url, page);
+    });
   },
 );

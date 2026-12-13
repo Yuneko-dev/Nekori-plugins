@@ -183,6 +183,7 @@ export default definePlugin(
         genres: [] as string[],
         status: '',
         cover: undefined as string | undefined,
+        alternativeNames: [] as string[],
       };
       const $ = await document(ctx, novelPath);
       if (!$('.volume-list .list-chapters li').length)
@@ -202,7 +203,15 @@ export default definePlugin(
               .text()
               .trim()
               .replace(/:$/, '');
-
+              
+            if (factName.toLowerCase().includes('tên khác')) {
+              novel.alternativeNames = $(el)
+                .find('.fact-value .block')
+                .map((_, item) => $(item).text().trim())
+                .get()
+                .filter(Boolean);
+              return "";
+            }
             const factValue = htmlToMarkdown(
               $(el).find('.fact-value').html() || '',
             );
@@ -399,6 +408,7 @@ export default definePlugin(
           ? ChapterLayout.Volume
           : ChapterLayout.Flat,
         chapters: parsedChapters,
+        alternativeNames: novel.alternativeNames,
       };
     },
     async chapter({ ctx, path: chapterPath }) {

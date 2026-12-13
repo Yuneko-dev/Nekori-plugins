@@ -190,6 +190,7 @@ export default definePlugin(
         title: book.title,
         contentType: book.contentType,
         ...(image ? { cover: image } : {}),
+        ...(image ? { banner: image } : {}),
         authors: [book.author],
         artists: ['Minh'],
         alternativeNames: ['Thư viện mẫu · ' + book.title],

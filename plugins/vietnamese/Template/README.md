@@ -2,6 +2,15 @@
 
 `Template` (`template.id`) là plugin V3 bình thường trong Electron Dev Client. Các tác phẩm chữ/ảnh và bài thực hành WebView đi kèm chạy ngoại tuyến. Chỉ các tuỳ chọn URL mới cần tài nguyên của bạn.
 
+## Thumbnail và banner
+
+Nhập URL ảnh HTTPS trong tuỳ chọn ảnh bìa để các chương trả `cover` và
+`coverAspectRatio` lần lượt 1:1, 16:9, 2:3. Android mới có thể bật ảnh trong
+cài đặt hiển thị danh sách chương; cần refresh mục lục để nhận ảnh mới.
+Giống Mihon, app lấy tỷ lệ trung vị để các hàng trong danh sách có chiều rộng ảnh thống nhất.
+Details cũng trả `banner` dùng cùng URL để kiểm tra contract, chưa có UI banner.
+Hai field mới cần NekoriAPI đã cập nhật; pin cũ sẽ không giữ chúng.
+
 ## Phòng thực hành WebView
 
 Tác phẩm **Phòng thực hành WebView** demo API nguồn `@nekori/webview`, độc lập với `webview/index.ts` là JavaScript chạy trong reader:

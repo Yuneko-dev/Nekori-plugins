@@ -1,0 +1,30 @@
+/* Fenrir Realm reader stylesheet (customCSS).
+ *
+ * Until the chapter text is in, the placeholder stands taller than the screen.
+ * Nekori marks a chapter read when it fits the screen in its first half second
+ * (reader-runtime observeShortChapter); a loading note or an error must not.
+ * Applies before the reader script runs, and when it cannot run. */
+.fenrir-reader[data-fenrir-page]:not([data-fenrir-state='done']) {
+  min-height: 110vh;
+}
+.fenrir-reader .fenrir-reader-status {
+  font-style: italic;
+  opacity: 0.85;
+}
+.fenrir-reader .fenrir-reader-help {
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+.fenrir-reader[data-fenrir-state] .fenrir-reader-help {
+  display: none;
+}
+.fenrir-reader .fenrir-reader-retry {
+  display: block;
+  margin: 1em auto;
+  padding: 0.5em 1.5em;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.4em;
+}

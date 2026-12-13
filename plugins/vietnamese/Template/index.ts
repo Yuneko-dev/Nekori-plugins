@@ -336,7 +336,7 @@ export default definePlugin(
           );
       }
     });
-    events.handle(NekoriEvents.FilterAutocomplete, ({ kind, key, query }) => {
+    events.handle(NekoriEvents.InputAutocomplete, ({ kind, key, query }) => {
       const prefix = kind === 'setting' ? 'shelf_' : '';
       const choices =
         key === prefix + 'author'

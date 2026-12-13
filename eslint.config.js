@@ -44,6 +44,7 @@ const globalsHermes = [
   'FormData',
   'Headers',
   'Request',
+  'RequestInit',
   'Response',
 
   // Encoding

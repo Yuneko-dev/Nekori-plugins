@@ -15,6 +15,12 @@ on the raw repository host. The older `nekori/v1.0.0` feed is frozen.
 Neither the package version nor the legacy class declarations
 select a V3 runtime. This build does not generate V1/V2 or vanilla LNReader plugins.
 
+## Install URL
+
+```sh
+https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.dist/index.min.json
+```
+
 ## Development
 
 Use Node.js 24, npm, Git and Corepack. From this repository root in PowerShell

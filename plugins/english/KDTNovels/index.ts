@@ -14,6 +14,7 @@ import {
   type Work,
   WorkStatus,
 } from '@nekori/api/plugin';
+import { webview } from '@nekori/webview';
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 
 /**
@@ -25,10 +26,12 @@ import { CheerioAPI, load as parseHTML } from 'cheerio';
  *   chapters, every volume's chapters are in the server-component payload
  * - chapter: `/<chapter-slug>/`. Its text is given only to the site's own
  *   chapter page: the reader API (`/api/reader/...`) refuses clients that are
- *   not that page running in a browser. chapter returns a placeholder; the
- *   reader script (webview/index.js) loads the chapter page in a frame of
- *   Nekori's reader, whose base URL is this plugin's site, and puts the text
- *   the page shows (`div.text-content`) in place of the placeholder.
+ *   not that page running in a browser. chapter reads that page in a hidden
+ *   page of `@nekori/webview` and returns its text (`article.reader-content`,
+ *   formerly `div.text-content`), so chapters download and load ahead like
+ *   any other. Where the host has no WebView, chapter returns a placeholder
+ *   and the reader script (webview/index.js) loads the chapter page in a
+ *   frame of Nekori's reader, whose base URL is this plugin's site.
  *
  * Paths are the same as the LNReader plugin's (`series/<slug>/`,
  * `<chapter-slug>/`).
@@ -39,6 +42,87 @@ const SITE = 'https://kdtnovels.net/';
  * together with `Sec-Fetch-Mode: cors`, so requests send a language.
  */
 const HEADERS = { 'Accept-Language': 'en-US,en;q=0.9' };
+
+/** How long the chapter page gets to show its text in the hidden page. */
+const WEBVIEW_TIMEOUT_MS = 45_000;
+const LOCKED = /This chapter is locked[^.]*\.?/i;
+// Zero-width and direction marks, and the tag and variation-selector
+// characters (U+E0000-U+E01EF) a site may put after every word as a marker.
+const INVISIBLE =
+  /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]|\uDB40[\uDC00-\uDDEF]/g;
+const DROP =
+  'style, script, noscript, template, button, svg, form, input, select, textarea, iframe';
+const KEEP_ATTRS: Record<string, string[]> = {
+  a: ['href'],
+  img: ['src', 'alt'],
+  td: ['colspan', 'rowspan'],
+  th: ['colspan', 'rowspan'],
+};
+
+/**
+ * Where a chapter page shows its text; the first is the current layout. The
+ * box is there, blurred, behind the site's "How would you like to read?"
+ * question, so nothing has to be chosen for it.
+ */
+const CHAPTER_BOX = 'article.reader-content, .text-content';
+
+/**
+ * Run in the hidden page: true once the chapter box holds text or the page
+ * says the chapter is locked.
+ */
+const PAGE_READY =
+  'var box = document.querySelector(args.box);' +
+  'if (box && box.textContent.trim().length > 20) return true;' +
+  "return /This chapter is locked/i.test(document.body ? document.body.innerText : '');";
+
+/**
+ * The chapter a page shows in its chapter box, cleaned the way the reader
+ * script cleans it, or undefined while there is none. Illustrations are
+ * `span.kdt-ilus[data-ilus]` placeholders the page fills in itself; they
+ * become plain images.
+ */
+function chapterText($: CheerioAPI): string | undefined {
+  const area = $(CHAPTER_BOX).first();
+  if (!area.length) return undefined;
+  area.find('.kdt-ilus[data-ilus]').each((_, node) => {
+    const el = $(node);
+    const src = el.attr('data-ilus') || '';
+    if (!/^\/[^/]/.test(src) && !/^https:\/\//i.test(src)) return;
+    const img = $('<img>');
+    img.attr('src', new URL(src, SITE).href);
+    img.attr('alt', el.attr('aria-label') || 'Illustration');
+    el.replaceWith(img);
+  });
+  area.find(DROP).remove();
+  area.find('*').each((_, node) => {
+    const el = $(node);
+    const tag = String(el.prop('tagName') || '').toLowerCase();
+    const keep = KEEP_ATTRS[tag] || [];
+    for (const [name, value] of Object.entries(el.attr() || {})) {
+      const lower = name.toLowerCase();
+      if (
+        !keep.includes(lower) ||
+        ((lower === 'href' || lower === 'src') && !/^https?:/i.test(value))
+      ) {
+        el.removeAttr(name);
+      }
+    }
+  });
+  const images = area.find('img[src]').length;
+  const text = area.text().replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+  if (text.length < 20 && !images) return undefined;
+  area
+    .find('*')
+    .addBack()
+    .contents()
+    .each((_, node) => {
+      const textNode = node as { type: string; data?: string };
+      if (textNode.type === 'text' && textNode.data) {
+        textNode.data = textNode.data.replace(INVISIBLE, '');
+      }
+    });
+  return (area.html() || '').trim();
+}
 
 /**
  * Plain errors: Nekori 0.1.3, the current release, has no `@libs/pluginError`
@@ -124,9 +208,15 @@ class KDTNovels {
     const novels: Work[] = [];
     $('a.group[href^="/series/"]').each((_, el) => {
       const card = $(el);
-      const title = card.find('h3');
+      const heading = card.find('h3');
+      // A card the site streams in later has no h3 yet, only the cover.
+      const title =
+        heading.attr('title') ||
+        heading.text().trim() ||
+        card.find('img').attr('alt')?.trim();
+      if (!title) return;
       novels.push({
-        title: title.attr('title') || title.text().trim(),
+        title,
         path: (card.attr('href') || '').slice(1),
         cover: this.absolute(card.find('img').attr('src')),
       });
@@ -222,10 +312,72 @@ class KDTNovels {
     };
   }
 
+  /** The chapter page as the hidden page shows it, or undefined without a WebView. */
+  private async readPage(pageUrl: string): Promise<string | undefined> {
+    try {
+      return await webview.run(
+        { signal: this.ctx.signal, timeout: WEBVIEW_TIMEOUT_MS },
+        async page => {
+          await page.load(pageUrl, { headers: HEADERS });
+          await page.waitFor(
+            PAGE_READY,
+            { box: CHAPTER_BOX },
+            { timeout: WEBVIEW_TIMEOUT_MS - 5_000 },
+          );
+          return page.evaluate<string>(
+            'return document.documentElement.outerHTML;',
+          );
+        },
+      );
+    } catch (e) {
+      if ((e as { code?: string }).code === 'WEBVIEW_UNAVAILABLE') {
+        return undefined;
+      }
+      this.ctx.signal?.throwIfAborted();
+      // The page did not show the text in time (or could not open). As a
+      // checkpoint the chapter is not saved: a download fails with this
+      // message and can be retried.
+      return '';
+    }
+  }
+
   async chapter(chapterPath: string): Promise<ChapterResult> {
-    const page = escapeHtml(SITE + chapterPath.replace(/^\/+|\/+$/g, '') + '/');
-    // The reader script (webview/index.js) replaces this with the text of the
-    // site's chapter page; without it, the note says why and what to do.
+    const pageUrl = SITE + chapterPath.replace(/^\/+|\/+$/g, '') + '/';
+    const html = await this.readPage(pageUrl);
+    if (html) {
+      const $ = parseHTML(html);
+      const text = chapterText($);
+      if (text) {
+        return {
+          state: ChapterState.Ready,
+          contentType: ContentType.Novel,
+          html: text,
+        };
+      }
+      $('script, style, noscript, template').remove();
+      const locked = LOCKED.exec($('body').text().replace(/\s+/g, ' '));
+      if (locked) {
+        throw fail(
+          'KDT Novels says: "' +
+            locked[0].trim() +
+            '" Unlock it on kdtnovels.net, then refresh the chapter.',
+        );
+      }
+    }
+    if (html !== undefined) {
+      return {
+        state: ChapterState.Checkpoint,
+        contentType: ContentType.Novel,
+        message:
+          'KDT Novels did not load this chapter. Try again, or open it in WebView.',
+        noCache: true,
+        noPrefetch: true,
+      };
+    }
+    const page = escapeHtml(pageUrl);
+    // Without a WebView in the host, the reader script (webview/index.js)
+    // replaces this with the text of the site's chapter page; without that
+    // script, the note says why and what to do.
     return {
       state: ChapterState.Ready,
       contentType: ContentType.Novel,
@@ -259,9 +411,9 @@ async function listing(
 export default definePlugin(
   {
     apiVersion: 3,
-    id: 'kdtnovels',
+    id: 'kdtnovelsnet',
     name: 'KDT Novels',
-    version: '1.1.0',
+    version: '1.2.0',
     baseUrl: SITE,
     assets: {
       icon: 'icon.png',

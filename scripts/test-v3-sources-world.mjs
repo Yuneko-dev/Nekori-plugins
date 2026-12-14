@@ -85,7 +85,7 @@ const cases = [
   },
   {
     source: 'english/KDTNovels',
-    id: 'kdtnovels',
+    id: 'kdtnovelsnet',
     actions: [popular],
     query: 'Book',
     filters: { genre: 'action' },

@@ -6,7 +6,8 @@
 // runs this script in its reader, whose base URL is the plugin's site
 // (kdtnovels.net). For each placeholder the script
 // loads the site's chapter page in a frame of the reader (same site, so its
-// text can be read), waits until the page shows the chapter (div.text-content),
+// text can be read), waits until the page shows the chapter
+// (article.reader-content, formerly div.text-content),
 // and puts that text in place of the placeholder. Nothing is solved or
 // imitated here: the site's own page does its own work in a real WebView. If
 // the page needs the person (a check, a sign-in), the frame is shown so they
@@ -75,7 +76,8 @@
   // {html} once the chapter is shown, {locked: what the page says} for a
   // locked chapter, {pending: what the page shows} before.
   function readerText(doc) {
-    var area = doc && doc.querySelector('.text-content');
+    var area =
+      doc && doc.querySelector('article.reader-content, .text-content');
     if (!area) {
       var shown = collapse(pageText(doc));
       var m = LOCKED.exec(shown);

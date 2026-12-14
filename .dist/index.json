@@ -101,17 +101,17 @@
   },
   {
     "apiVersion": 3,
-    "id": "kdtnovels",
+    "id": "kdtnovelsnet",
     "name": "KDT Novels",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "baseUrl": "https://kdtnovels.net/",
     "lang": "English",
     "outputTarget": "js",
     "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/english/KDTNovels.js",
     "assets": {
-      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovels/icon.png",
-      "customJSUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovels/reader.js",
-      "customCSSUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovels/reader.css"
+      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovelsnet/icon.png",
+      "customJSUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovelsnet/reader.js",
+      "customCSSUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/kdtnovelsnet/reader.css"
     }
   },
   {

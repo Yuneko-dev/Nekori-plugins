@@ -5,8 +5,8 @@
   "main": "index.js",
   "type": "module",
   "nekoriRevisions": {
-    "api": "d503d948013dea67ee9bec9e24a2a3684991fd90",
-    "reader": "70e2754a78c34ce8d3fc057e7ba3b226603d6588"
+    "api": "bfb3a5f5f74d306c2e589e4021cf4aaccd83d772",
+    "reader": "dd8a99e3593b418a5033abd599a34b1af98fcb3a"
   },
   "scripts": {
     "setup": "npm run setup:deps && npm ci && npm run setup:link",

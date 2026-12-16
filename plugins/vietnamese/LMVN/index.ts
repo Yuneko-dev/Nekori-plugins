@@ -85,15 +85,8 @@ async function list(
     }
   });
 
-  const hasNextPage = $('a[rel=next],a[href*="page="]')
-    .toArray()
-    .some(el => {
-      return (
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href?.match(/[?&]page=(\d+)/)?.[1]) > page
-      );
-    });
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 export default definePlugin(
@@ -103,7 +96,7 @@ export default definePlugin(
     name: 'LMVN',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://lmvn.com/truyen',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

@@ -227,7 +227,7 @@ async function list(
     path: String(story.id),
     cover: imageUrl(story.image || story.imageUrl || '') || undefined,
   }));
-  return { items, hasNextPage: !noPagination && items.length === 20 };
+  return { items, hasNextPage: !noPagination && items.length > 0 };
 }
 
 export default definePlugin(
@@ -236,7 +236,7 @@ export default definePlugin(
     id: 'mottruyen.com.vn',
     name: 'Mọt Truyện',
     baseUrl: WEB_HOST,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [{ type: HomepageType.Popular }],

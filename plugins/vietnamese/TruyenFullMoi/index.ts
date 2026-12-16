@@ -29,7 +29,20 @@ async function document(ctx: Context, path: string, listing = false) {
   return load(html);
 }
 
-async function list(ctx: Context, path: string, page: number) {
+const categories = [
+  { label: 'Tất cả', value: '' },
+  { label: 'Truyện Full', value: 'truyen-full' },
+  { label: 'Tiên Hiệp', value: 'truyen-tien-hiep' },
+  { label: 'Kiếm Hiệp', value: 'truyen-kiem-hiep' },
+  { label: 'Huyền Huyễn', value: 'truyen-huyen-huyen' },
+  { label: 'Đô Thị', value: 'truyen-do-thi' },
+  { label: 'Ngôn Tình', value: 'truyen-ngon-tinh' },
+  { label: 'Khoa Huyễn', value: 'truyen-khoa-huyen' },
+  { label: 'Linh Dị', value: 'truyen-linh-di' },
+  { label: 'Lịch Sử', value: 'truyen-lich-su' },
+];
+
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path, true);
   const novels = new Map<string, Work>();
   $('.col-list-info .truyen-title a[href]').each((_, el) => {
@@ -51,14 +64,8 @@ async function list(ctx: Context, path: string, page: number) {
     });
   });
 
-  const hasNextPage = $('.pagination a[href], a.next[href]')
-    .toArray()
-    .some(el => {
-      const href = el.attribs.href;
-      const next = href.match(/(?:\/trang-|[?&]paged=)(\d+)/)?.[1];
-      return Number(next) > page || el.attribs.rel === 'next';
-    });
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function chapters($: ReturnType<typeof load>, baseUrl: string) {
@@ -84,12 +91,12 @@ function catalog(
   filters: Values,
   isLatest = false,
 ) {
+  const category = categories.find(option => option.value === filters.category);
   const section =
-    filters.category || (isLatest ? 'truyen-moi-cap-nhat' : 'truyen-hot');
+    category?.value || (isLatest ? 'truyen-moi-cap-nhat' : 'truyen-hot');
   return list(
     ctx,
     '/' + section + '/' + (page > 1 ? 'trang-' + page + '/' : ''),
-    page,
   );
 }
 
@@ -99,7 +106,7 @@ export default definePlugin(
     id: 'truyenfullmoi.net',
     name: 'Truyện Full Mới (Truyện Hay TQ)',
     assets: { icon: 'icon.png' },
-    version: '1.2.0',
+    version: '1.2.1',
     baseUrl: 'https://truyenhaytq.com',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
@@ -112,18 +119,7 @@ export default definePlugin(
         label: 'Danh mục',
         type: InputType.Picker,
         defaultValue: '',
-        options: [
-          { label: 'Tất cả', value: '' },
-          { label: 'Truyện Full', value: 'truyen-full' },
-          { label: 'Tiên Hiệp', value: 'truyen-tien-hiep' },
-          { label: 'Kiếm Hiệp', value: 'truyen-kiem-hiep' },
-          { label: 'Huyền Huyễn', value: 'truyen-huyen-huyen' },
-          { label: 'Đô Thị', value: 'truyen-do-thi' },
-          { label: 'Ngôn Tình', value: 'truyen-ngon-tinh' },
-          { label: 'Khoa Huyễn', value: 'truyen-khoa-huyen' },
-          { label: 'Linh Dị', value: 'truyen-linh-di' },
-          { label: 'Lịch Sử', value: 'truyen-lich-su' },
-        ],
+        options: categories,
       },
     ],
     async search({ ctx, page, query, filters }) {
@@ -135,7 +131,6 @@ export default definePlugin(
       return list(
         ctx,
         '/tim-kiem/?' + new URLSearchParams({ tukhoa, paged: String(page) }),
-        page,
       );
     },
     async details({ ctx, path }) {

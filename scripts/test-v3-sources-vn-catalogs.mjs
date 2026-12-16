@@ -170,7 +170,7 @@ test('Wattpad: Vietnamese ordering, all-language switch, merged genre cards, sea
           : new globalThis.Response('Forbidden', { status: 403 }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.0');
+  assert.equal(plugin.metadata.version, '1.1.1');
   assert.equal(plugin.metadata.contentWarning, 2);
   const first = await plugin.homepageAction({ action: popular, page: 2 });
   assert.deepEqual(
@@ -185,7 +185,7 @@ test('Wattpad: Vietnamese ordering, all-language switch, merged genre cards, sea
     page: 3,
     filters: { language: '' },
   });
-  assert.equal(all.hasNextPage, false);
+  assert.equal(all.hasNextPage, true);
   assert.equal(requests[1].searchParams.has('language'), false);
   const genre = await plugin.homepageAction({
     action: popular,
@@ -298,7 +298,7 @@ test('TruyenCV: direct cold page, reverse WordPress pages and chapter order, tax
       '/wp-json/initmanga/v1/chapter/102': JSON.stringify({ content: '' }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.0');
+  assert.equal(plugin.metadata.version, '1.1.1');
   const cold = await plugin.getChapterPage({ path, page: 2 });
   assert.equal(requests[0].searchParams.get('_fields'), 'id');
   assert.deepEqual(
@@ -310,8 +310,8 @@ test('TruyenCV: direct cold page, reverse WordPress pages and chapter order, tax
     page: 4,
     filters: { sort: 'title', genre: ['29', '30'], status: 'ongoing' },
   });
-  assert.equal(page.totalPages, 4);
-  assert.equal(page.hasNextPage, false);
+  assert.equal(page.totalPages, undefined);
+  assert.equal(page.hasNextPage, true);
   assert.equal(page.items[0].path, path);
   const params = requests.at(-1).searchParams;
   assert.equal(params.get('order'), 'asc');

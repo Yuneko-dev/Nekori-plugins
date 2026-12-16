@@ -36,7 +36,7 @@ async function getHtml(ctx: Context, url: string): Promise<string> {
   return response.text();
 }
 
-function listing(html: string, page: number) {
+function listing(html: string) {
   const $ = parseHTML(html);
   const novels: Work[] = [];
   const seen = new Set<string>();
@@ -61,24 +61,7 @@ function listing(html: string, page: number) {
     });
   });
 
-  const hasNextPage = $(
-    'a[rel=next], a.next, .page-numbers[href], .wp-pagenavi a[href]',
-  )
-    .toArray()
-    .some(el => {
-      const href = el.attribs.href;
-      return (
-        el.attribs.rel === 'next' ||
-        $(el).hasClass('next') ||
-        Number(
-          href
-            ?.match(/\/page\/(\d+)\/?|[?&]paged=(\d+)/)
-            ?.slice(1)
-            .find(Boolean),
-        ) > page
-      );
-    });
-  return { items: novels, hasNextPage };
+  return { items: novels, hasNextPage: novels.length > 0 };
 }
 
 function toAbsoluteUrl(path: string): string {
@@ -171,7 +154,7 @@ async function catalog(
     ctx.baseUrl,
   );
   if (isLatest) url.searchParams.set('orderby', 'date');
-  return listing(await getHtml(ctx, url.href), page);
+  return listing(await getHtml(ctx, url.href));
 }
 
 export default definePlugin(
@@ -181,7 +164,7 @@ export default definePlugin(
     name: 'DocTruyen14',
     assets: { icon: 'icon.png' },
     baseUrl,
-    version: '1.1.0',
+    version: '1.1.1',
     contentWarning: ContentWarning.Nsfw,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -312,7 +295,7 @@ export default definePlugin(
       const url = new URL('/', ctx.baseUrl);
       url.searchParams.set('s', query);
       if (page > 1) url.searchParams.set('paged', String(page));
-      return listing(await getHtml(ctx, url.href), page);
+      return listing(await getHtml(ctx, url.href));
     },
 
     resolveUrl: ({ path }) => toAbsoluteUrl(path),

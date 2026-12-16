@@ -93,7 +93,25 @@ class NocSyosetu {
     params.set('word', term);
 
     if (pageNo > 100) return [];
-    if (Object.keys(filters).length) {
+    if (term) {
+      if (
+        typeof filters.order === 'string' &&
+        filters.order &&
+        filters.order !== 'new'
+      ) {
+        params.set('order', filters.order);
+      }
+      if (typeof filters.type === 'string' && filters.type) {
+        params.set('type', filters.type);
+      }
+
+      ['scope', 'tags', 'tag'].forEach(key => {
+        const arr = filters[key];
+        if (!Array.isArray(arr)) return;
+        if (key === 'tags' && arr.length === 1 && arr[0] === 'ispickup') return;
+        arr.forEach(val => params.set(val as string, '1'));
+      });
+    } else if (Object.keys(filters).length) {
       if (filters.order as string) params.set('order', filters.order as string);
       if (filters.type as string) params.set('type', filters.type as string);
 
@@ -103,7 +121,7 @@ class NocSyosetu {
           arr.forEach(val => params.set(val as string, '1'));
         }
       });
-    } else if (!term) {
+    } else {
       params.set('order', 'new');
       params.set('ispickup', '1');
       params.set('type', '');
@@ -306,7 +324,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'noc.syosetu',
     name: 'NocSyosetu',
-    version: '1.3.0',
+    version: '1.3.1',
     baseUrl: 'https://noc.syosetu.com',
     assets: { icon: 'icon.png' },
     contentWarning: ContentWarning.Nsfw,

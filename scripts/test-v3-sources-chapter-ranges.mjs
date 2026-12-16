@@ -66,7 +66,7 @@ test('MeTruyenHotVN: Popular and Latest differ by default, explicit list overrid
   );
   assert.equal(
     (await plugin.homepageAction({ action: latest, page: 1 })).hasNextPage,
-    false,
+    true,
   );
   await plugin.homepageAction({
     action: latest,

@@ -21,6 +21,19 @@ import { load } from 'cheerio';
 
 const chaptersPerPage = 50;
 
+const categories = [
+  { label: 'Tất cả', value: '' },
+  { label: 'Truyện Full', value: '/danh-sach/truyen-full' },
+  { label: 'Tiên Hiệp', value: '/the-loai/tien-hiep' },
+  { label: 'Kiếm Hiệp', value: '/the-loai/kiem-hiep' },
+  { label: 'Ngôn Tình', value: '/the-loai/ngon-tinh' },
+  { label: 'Đô Thị', value: '/the-loai/do-thi' },
+  { label: 'Huyền Huyễn', value: '/the-loai/huyen-huyen' },
+  { label: 'Khoa Huyễn', value: '/the-loai/khoa-huyen' },
+  { label: 'Linh Dị', value: '/the-loai/linh-di' },
+  { label: 'Đam Mỹ', value: '/the-loai/dam-my' },
+];
+
 type Book = {
   '@type': string;
   description?: string;
@@ -36,7 +49,7 @@ async function document(ctx: Context, path: string, list = false) {
   return load(html);
 }
 
-async function list(ctx: Context, path: string, page: number) {
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path, true);
   const listing = $('main section h2')
     .filter((_, el) =>
@@ -65,14 +78,8 @@ async function list(ctx: Context, path: string, page: number) {
         cover: src ? new URL(src, ctx.baseUrl).href : undefined,
       });
     });
-  const hasNextPage = $('a[rel="next"], a[href*="page="]')
-    .toArray()
-    .some(
-      el =>
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-    );
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 function parseChapters(ctx: Context, $: ReturnType<typeof load>, path: string) {
   const section = $('main h2, div[hidden][id^="S:"] h2')
@@ -132,10 +139,11 @@ function catalog(
   filters: Values,
   isLatest = false,
 ) {
+  const category = categories.find(option => option.value === filters.category);
   const path =
-    filters.category ||
+    category?.value ||
     (isLatest ? '/danh-sach/truyen-moi' : '/danh-sach/truyen-hot');
-  return list(ctx, String(path) + (page > 1 ? '?page=' + page : ''), page);
+  return list(ctx, path + (page > 1 ? '?page=' + page : ''));
 }
 
 export default definePlugin(
@@ -145,7 +153,7 @@ export default definePlugin(
     name: 'Truyện Dịch AI',
     assets: { icon: 'icon.webp' },
     baseUrl: 'https://truyendich.space',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -156,18 +164,7 @@ export default definePlugin(
         label: 'Danh mục',
         type: InputType.Picker,
         defaultValue: '',
-        options: [
-          { label: 'Tất cả', value: '' },
-          { label: 'Truyện Full', value: '/danh-sach/truyen-full' },
-          { label: 'Tiên Hiệp', value: '/the-loai/tien-hiep' },
-          { label: 'Kiếm Hiệp', value: '/the-loai/kiem-hiep' },
-          { label: 'Ngôn Tình', value: '/the-loai/ngon-tinh' },
-          { label: 'Đô Thị', value: '/the-loai/do-thi' },
-          { label: 'Huyền Huyễn', value: '/the-loai/huyen-huyen' },
-          { label: 'Khoa Huyễn', value: '/the-loai/khoa-huyen' },
-          { label: 'Linh Dị', value: '/the-loai/linh-di' },
-          { label: 'Đam Mỹ', value: '/the-loai/dam-my' },
-        ],
+        options: categories,
       },
     ],
     search({ ctx, page, query, filters }) {
@@ -179,7 +176,6 @@ export default definePlugin(
       return list(
         ctx,
         '/tim-kiem?' + new URLSearchParams({ q, page: String(page) }),
-        page,
       );
     },
     async details({ ctx, path }) {

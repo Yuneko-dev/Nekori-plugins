@@ -214,7 +214,7 @@ async function browse(ctx: Context, pageNo: number, filters: Values) {
       path: `/book/${book.book_id}`,
       cover: normalizeCoverUrl(ctx, book.thumb_url) || undefined,
     }));
-  return { items, hasNextPage: data.books.length === 18 };
+  return { items, hasNextPage: items.length > 0 };
 }
 // The catalog endpoint returns the full chapter list as an encrypted
 // JSON blob. The decryption key (`unlock_code`) lives on the book HTML
@@ -353,7 +353,7 @@ export default definePlugin(
     id: 'tomatomtl',
     name: 'TomatoMTL',
     baseUrl: SITE,
-    version: '1.2.0',
+    version: '1.2.1',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [

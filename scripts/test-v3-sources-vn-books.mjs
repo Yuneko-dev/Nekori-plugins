@@ -84,7 +84,7 @@ test('Twkan: independent popular pages, single latest feed, search, date, status
       '/txt/42/12': () => new globalThis.Response('Forbidden', { status: 403 }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.0');
+  assert.equal(plugin.metadata.version, '1.1.1');
   const page = await plugin.homepageAction({ action: popular, page: 2 });
   assert.equal(page.items[0].cover, 'https://twkan.com/cover.png');
   assert.equal(page.hasNextPage, true);
@@ -153,11 +153,11 @@ test('Luvevaland: novel-only search, designer, calendar date, locked and waiting
       '/chapter/1': '<div id="chapter-content"><p>Text</p></div>',
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.0');
+  assert.equal(plugin.metadata.version, '1.1.1');
   const page = await plugin.homepageAction({ action: popular, page: 2 });
   assert.equal(page.items[0].path, path);
   assert.equal(requests[0].searchParams.get('page'), '2');
-  assert.equal(page.hasNextPage, false);
+  assert.equal(page.hasNextPage, true);
   assert.equal(
     (await plugin.search({ query: 'x', page: 1 })).items[0].title,
     'Book',
@@ -223,7 +223,7 @@ test('SotTruyen: filter, sort, page totals, opaque slugs, encoded text, auth-req
       }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.2.0');
+  assert.equal(plugin.metadata.version, '1.2.1');
   assert.deepEqual(
     (await plugin.filters()).definitions.map(x => x.key),
     ['genre', 'status'],
@@ -241,7 +241,7 @@ test('SotTruyen: filter, sort, page totals, opaque slugs, encoded text, auth-req
   assert.equal(requests[0].searchParams.get('sort'), 'popular');
   assert.equal(
     (await plugin.homepageAction({ action: latest, page: 2 })).hasNextPage,
-    false,
+    true,
   );
   assert.equal(requests[1].searchParams.get('sort'), 'latest');
   await plugin.search({ query: ' A & B ', page: 2 });
@@ -304,7 +304,7 @@ test('MeTruyenHot: independent listings, category override, AJAX POST, origin fi
         '<div class="chapter-c"><p>Story</p><script>Ignore</script><iframe></iframe></div>',
     },
   );
-  assert.equal(plugin.metadata.version, '1.2.0');
+  assert.equal(plugin.metadata.version, '1.2.1');
   for (const action of [popular, latest]) {
     const page = await plugin.homepageAction({ action, page: 1 });
     assert.deepEqual(

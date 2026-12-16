@@ -67,15 +67,8 @@ async function list(ctx: Context, category: string, page: number) {
     });
   });
 
-  const hasNextPage = $('a[rel=next],a[href*="page="]')
-    .toArray()
-    .some(el => {
-      return (
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href?.match(/[?&]page=(\d+)/)?.[1]) > page
-      );
-    });
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 export default definePlugin(
@@ -85,7 +78,7 @@ export default definePlugin(
     name: 'Truyện C',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyenc.com',
-    version: '1.1.0',
+    version: '1.1.1',
     contentWarning: ContentWarning.Mixed,
     imageRequestInit: { headers: { Referer: 'https://truyenc.com/' } },
     renderHomepage: () => [{ type: HomepageType.Popular }],
@@ -99,13 +92,16 @@ export default definePlugin(
       },
     ],
     async search({ ctx, page, query, filters }) {
-      const needle = searchKey(query);
       const selected = categories.find(
         entry => entry.value === filters.category,
       );
-      if (!needle && selected) return list(ctx, selected.value, page);
-      if (!needle || page !== 1) return { items: [], hasNextPage: false };
-      // The source has no search API. Search just the first page of the selected catalogs.
+      const needle = searchKey(query);
+      if (!needle)
+        return selected
+          ? list(ctx, selected.value, page)
+          : { items: [], hasNextPage: false };
+      if (page !== 1) return { items: [], hasNextPage: false };
+      // No source search endpoint: match titles in the front pages of the supported catalogs.
       const groups = await Promise.all(
         (selected ? [selected] : categories).map(category =>
           list(ctx, category.value, 1),

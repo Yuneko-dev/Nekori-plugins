@@ -156,7 +156,7 @@ export default definePlugin(
     id: 'jukanovel',
     name: 'JukaNovel',
     baseUrl: SITE,
-    version: '1.2.0',
+    version: '1.2.1',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [{ type: HomepageType.Popular }],
@@ -396,8 +396,8 @@ export default definePlugin(
     resolveUrl: ({ path }) => SITE + path,
   },
   events => {
-    events.handle(NekoriEvents.HomepageAction, ({ ctx, page }) =>
-      list(ctx, page),
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page, filters }) =>
+      list(ctx, page, '', filters),
     );
   },
 );

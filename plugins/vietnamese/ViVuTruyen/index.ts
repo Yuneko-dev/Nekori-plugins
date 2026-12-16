@@ -85,19 +85,10 @@ function cards(
   return [...novels.values()];
 }
 
-async function list(ctx: Context, path: string, page: number) {
+async function list(ctx: Context, path: string) {
   const $ = await read(ctx, path, undefined, true);
   const items = cards(ctx, $);
-  const hasNextPage = $('a[rel="next"], .pagination a[href]')
-    .toArray()
-    .some(el => {
-      if (el.attribs.rel === 'next') return true;
-      const href = el.attribs.href;
-      const next =
-        href?.match(/[?&]page=(\d+)/)?.[1] ?? href?.match(/\/(\d+)\/?$/)?.[1];
-      return Number(next) > page;
-    });
-  return { items, hasNextPage };
+  return { items, hasNextPage: items.length > 0 };
 }
 
 async function latest(ctx: Context, pageNo: number) {
@@ -197,11 +188,7 @@ async function catalog(
     return { items, hasNextPage: items.length > 0 };
   }
   const path = '/the-loai/' + (genre || 'tat-ca');
-  return list(
-    ctx,
-    page > 1 ? path + '/' + page : genre ? path : path + '/',
-    page,
-  );
+  return list(ctx, page > 1 ? path + '/' + page : genre ? path : path + '/');
 }
 
 export default definePlugin(
@@ -211,7 +198,7 @@ export default definePlugin(
     name: 'ViVu Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://vivutruyen.com',
-    version: '1.2.0',
+    version: '1.2.1',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -247,7 +234,6 @@ export default definePlugin(
       return list(
         ctx,
         '/search?' + new URLSearchParams({ k, page: String(page) }),
-        page,
       );
     },
     async details({ ctx, path }) {

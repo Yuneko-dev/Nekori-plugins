@@ -54,7 +54,7 @@ function toPath(url: string): string {
   }
 }
 
-function listing(html: string, page: number) {
+function listing(html: string) {
   const $ = parseHTML(html);
   const novels: Work[] = [];
   const seen = new Set<string>();
@@ -89,14 +89,7 @@ function listing(html: string, page: number) {
     const link = $(row).find('.name .book-name').first();
     add(link.attr('href'), link.text());
   });
-  const hasNextPage = $('a[rel=next], a[href*="page="]')
-    .toArray()
-    .some(
-      el =>
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href?.match(/[?&]page=(\d+)/)?.[1]) > page,
-    );
-  return { items: novels, hasNextPage };
+  return { items: novels, hasNextPage: novels.length > 0 };
 }
 
 function chapterCount($: ReturnType<typeof parseHTML>): number {
@@ -154,7 +147,7 @@ async function catalog(
     ctx.baseUrl,
   );
   if (page > 1) url.searchParams.set('page', String(page));
-  return listing(await getHtml(ctx, url.href), page);
+  return listing(await getHtml(ctx, url.href));
 }
 
 export default definePlugin(
@@ -164,7 +157,7 @@ export default definePlugin(
     name: 'Mê Truyện Hot VN',
     assets: { icon: 'icon.png' },
     baseUrl,
-    version: '1.1.0',
+    version: '1.1.1',
     contentWarning: ContentWarning.Safe,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -278,7 +271,7 @@ export default definePlugin(
       const url = new URL('/tim-truyen', ctx.baseUrl);
       url.searchParams.set('q', query);
       if (page > 1) url.searchParams.set('page', String(page));
-      return listing(await getHtml(ctx, url.href), page);
+      return listing(await getHtml(ctx, url.href));
     },
 
     resolveUrl: ({ path }) => absolute(path),

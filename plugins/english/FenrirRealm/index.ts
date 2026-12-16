@@ -259,7 +259,9 @@ class FenrirRealm {
       per_page: String(PER_PAGE),
     });
     if (term) params.set('search', term);
-    if (!term || filters.sort) params.set('sort', sort);
+    if (!term || (filters.sort && filters.sort !== 'popular')) {
+      params.set('sort', sort);
+    }
     if (filters.status as string) {
       params.append('statuses[]', String(filters.status));
     }
@@ -407,7 +409,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fenrirealm',
     name: 'Fenrir Realm',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: SITE,
     assets: {
       icon: 'icon.png',

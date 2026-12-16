@@ -37,6 +37,15 @@ const LANGUAGES = [
   { label: '한국어', value: 'ko' },
   { label: 'All languages', value: 'all' },
 ];
+const CATEGORIES = [
+  { label: 'Tất cả', value: '' },
+  { label: 'Phim', value: 'shortfilms' },
+  { label: 'Truyền hình', value: 'tv' },
+  { label: 'Giải trí', value: 'fun' },
+  { label: 'Âm nhạc', value: 'music' },
+  { label: 'Thể thao', value: 'sport' },
+  { label: 'Tin tức', value: 'news' },
+];
 
 type Video = {
   id: string;
@@ -105,9 +114,8 @@ class Dailymotion {
       ...query,
     });
     if (language !== 'all') params.set('languages', language);
-    const { list, has_more } = await this.getJson<{
+    const { list } = await this.getJson<{
       list?: (Video | null)[];
-      has_more?: boolean;
     }>('/videos', params);
     if (!Array.isArray(list)) {
       throw createPluginError(PluginError.InvalidResponse);
@@ -118,9 +126,10 @@ class Dailymotion {
       const item = playableItem(video);
       if (item) items.set(item.path, item);
     }
+    const result = [...items.values()];
     return {
-      items: [...items.values()],
-      hasNextPage: pageNo < MAX_PAGE && (has_more ?? list.length === 24),
+      items: result,
+      hasNextPage: pageNo < MAX_PAGE && result.length > 0,
     };
   }
 
@@ -128,10 +137,14 @@ class Dailymotion {
     const query: Record<string, string> = term
       ? { search: term }
       : { sort: latest ? 'recent' : 'visited' };
-    const category = filters.category as string;
+    const category = filters.category;
     return this.listVideos(
       pageNo,
-      category ? { ...query, channel: category } : query,
+      typeof category === 'string' &&
+        category &&
+        CATEGORIES.some(option => option.value === category)
+        ? { ...query, channel: category }
+        : query,
     );
   }
 
@@ -210,7 +223,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'dailymotion.com',
     name: 'Dailymotion',
-    version: '1.2.0',
+    version: '1.2.1',
     baseUrl: 'https://www.dailymotion.com',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,
@@ -225,15 +238,7 @@ export default definePlugin(
           label: 'Thể loại',
           type: InputType.Picker,
           defaultValue: '',
-          options: [
-            { label: 'Tất cả', value: '' },
-            { label: 'Phim', value: 'shortfilms' },
-            { label: 'Truyền hình', value: 'tv' },
-            { label: 'Giải trí', value: 'fun' },
-            { label: 'Âm nhạc', value: 'music' },
-            { label: 'Thể thao', value: 'sport' },
-            { label: 'Tin tức', value: 'news' },
-          ],
+          options: CATEGORIES,
         },
       ];
     },
@@ -252,8 +257,13 @@ export default definePlugin(
         options: LANGUAGES,
       },
     ],
-    search: ({ ctx, page, filters, query }) =>
-      listing(ctx, page, filters, query),
+    search({ ctx, page, filters, query }) {
+      const term = query.trim();
+      if (!term && !Object.keys(filters).length) {
+        return { items: [], hasNextPage: false };
+      }
+      return listing(ctx, page, filters, term);
+    },
     details: ({ ctx, path }) => new Dailymotion(ctx).details(path),
 
     chapter: ({ ctx, path }) => new Dailymotion(ctx).chapter(path),

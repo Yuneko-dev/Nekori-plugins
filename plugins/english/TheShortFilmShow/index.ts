@@ -114,7 +114,6 @@ class TheShortFilmShow {
         page: String(pageNo),
         limit: '24',
       });
-      if (genre) params.set('category[]', genre);
       return this.filmItems(await this.read<(Film | null)[]>('search', params));
     }
     const params = new URLSearchParams({
@@ -215,7 +214,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'theshortfilmshow.com',
     name: 'The Short Film Show',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

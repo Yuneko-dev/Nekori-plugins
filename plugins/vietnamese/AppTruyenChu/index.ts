@@ -67,14 +67,8 @@ async function list(
       }
     },
   );
-  const hasNextPage = $('a[rel="next"], a[href*="page="]')
-    .toArray()
-    .some(
-      el =>
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-    );
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 async function findChapterAction(ctx: Context, $: ReturnType<typeof load>) {
   // Next.js assigns a new action ID when the site redeploys.
@@ -162,7 +156,7 @@ export default definePlugin(
     name: 'App Truyện Chữ',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://apptruyenchu.app',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

@@ -55,7 +55,7 @@ test('WebNovel.vn: latest, completed genre POST, single-page search and paged ch
   assert.equal(first.hasNextPage, true);
   assert.equal(
     (await plugin.homepageAction({ action: latest, page: 2 })).hasNextPage,
-    false,
+    true,
   );
   const completed = await plugin.homepageAction({
     action: popular,

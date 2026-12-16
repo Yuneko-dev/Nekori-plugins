@@ -46,7 +46,6 @@ async function request(
 function cards(
   $: CheerioAPI,
   baseUrl: string,
-  page: number,
   selector = '.book-list .image a[href], .row-custom .image a[href]',
 ) {
   const novels = new Map<string, Work>();
@@ -64,16 +63,8 @@ function cards(
       cover: src ? new URL(src, baseUrl).href : undefined,
     });
   });
-  const links = $('.pagination a[href]').toArray();
-  const hasNextPage =
-    novels.size > 0 &&
-    (!links.length ||
-      links.some(
-        el =>
-          el.attribs.rel === 'next' ||
-          Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-      ));
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function chapters($: CheerioAPI, baseUrl: string, path: string) {
@@ -97,11 +88,7 @@ async function catalog(
   const path =
     category?.value ||
     (isLatest ? '/danh-sach/truyen-moi-cap-nhat/' : '/danh-sach/truyen-hot/');
-  return cards(
-    load(await request(ctx, path + '?page=' + page)),
-    ctx.baseUrl,
-    page,
-  );
+  return cards(load(await request(ctx, path + '?page=' + page)), ctx.baseUrl);
 }
 
 export default definePlugin(
@@ -111,7 +98,7 @@ export default definePlugin(
     name: 'Mê Truyện Hot',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://metruyenhot.me',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -141,7 +128,7 @@ export default definePlugin(
       });
       const data = JSON.parse(text) as { html?: string };
       return typeof data.html === 'string' && data.html
-        ? cards(load(data.html), ctx.baseUrl, page, 'a[href]:has(img)')
+        ? cards(load(data.html), ctx.baseUrl, 'a[href]:has(img)')
         : { items: [], hasNextPage: false };
     },
     async details({ ctx, path }) {

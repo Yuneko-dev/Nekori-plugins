@@ -39,7 +39,7 @@ export default definePlugin(
     name: 'Luvevaland',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://luvevalandn1.co',
-    version: '1.1.0',
+    version: '1.1.1',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     async search({ ctx, page, query }) {
       const items: Work[] = [];
@@ -156,16 +156,7 @@ export default definePlugin(
             cover: item.find('.img-wrap img').attr('data-src'),
           });
         });
-      const links = $('.pagination a[href]').toArray();
-      const hasNextPage =
-        items.length > 0 &&
-        (!links.length ||
-          links.some(
-            el =>
-              el.attribs.rel === 'next' ||
-              Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-          ));
-      return { items, hasNextPage };
+      return { items, hasNextPage: items.length > 0 };
     });
   },
 );

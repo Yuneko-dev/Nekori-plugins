@@ -51,16 +51,8 @@ async function list(ctx: Context, path: string, page?: number) {
       cover: img ? new URL(img, ctx.baseUrl).href : undefined,
     });
   });
-  const hasNextPage =
-    page !== undefined &&
-    $('a[rel="next"], .pagination a[href], .catx-pagination a[href]')
-      .toArray()
-      .some(
-        el =>
-          el.attribs.rel === 'next' ||
-          Number(el.attribs.href?.match(/\/(\d+)\/?$/)?.[1]) > page,
-      );
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: page !== undefined && items.length > 0 };
 }
 
 async function completedGenre(ctx: Context, pageNo: number, genre: string) {
@@ -167,7 +159,7 @@ export default definePlugin(
     name: 'WebNovel.vn',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://webnovel.vn',
-    version: '1.2.0',
+    version: '1.2.1',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
       { type: HomepageType.Popular },

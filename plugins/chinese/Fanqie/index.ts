@@ -143,7 +143,6 @@ function resolveContentType(hasText: boolean, hasImages: boolean): ContentType {
   return ContentType.Novel;
 }
 
-const chapterBooks = new Map<string, string>();
 let preferredProxy = '';
 
 class Fanqie {
@@ -712,6 +711,7 @@ class Fanqie {
   private extractChaptersFromVolumes(
     volumes: unknown,
     volumeNames: unknown,
+    bookId: string,
   ): Chapter[] {
     if (!Array.isArray(volumes)) return [];
 
@@ -757,7 +757,7 @@ class Fanqie {
         const chapter: Chapter = {
           page: hasMultipleVolumes && volumeName ? volumeName : undefined,
           title: isPaid ? `🔒 ${rawTitle}` : rawTitle,
-          path: `/reader/${itemId}`,
+          path: `/reader/${itemId}?book_id=${bookId}`,
           releasedAt: this.formatReleaseTime(entry.firstPassTime),
           number: chapterNumber,
         };
@@ -792,6 +792,7 @@ class Fanqie {
     let chapters = this.extractChaptersFromVolumes(
       pageState?.chapterListWithVolume,
       pageState?.volumeNameList,
+      bookId,
     );
 
     if (!chapters.length) {
@@ -804,12 +805,8 @@ class Fanqie {
       chapters = this.extractChaptersFromVolumes(
         dirData?.chapterListWithVolume,
         dirData?.volumeNameList,
+        bookId,
       );
-    }
-
-    for (const chapter of chapters) {
-      const itemId = this.extractChapterId(chapter.path);
-      if (itemId) chapterBooks.set(itemId, bookId);
     }
 
     const name =
@@ -934,9 +931,7 @@ class Fanqie {
     const chapterUrl = `${SITE}/reader/${itemId}`;
     const cookie = this.getCookieHeader();
     let bookId =
-      chapterPath.match(/[?&]book_id=(\d+)/)?.[1] ||
-      this.extractNovelId(work) ||
-      chapterBooks.get(itemId);
+      chapterPath.match(/[?&]book_id=(\d+)/)?.[1] || this.extractNovelId(work);
     let html: string;
     try {
       html = await this.fetchTextStrict(chapterUrl, `${SITE}/`, cookie);
@@ -956,7 +951,6 @@ class Fanqie {
     const stateBookId = String(chapterData?.bookId ?? '');
     if (/^\d+$/.test(stateBookId)) {
       bookId = stateBookId;
-      chapterBooks.set(itemId, bookId);
     }
 
     if (!state) {
@@ -969,7 +963,13 @@ class Fanqie {
           contentType: ContentType.Novel,
           html:
             '<p>番茄小说触发了人机验证，请在浏览器中完成验证后重试。</p>' +
-            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>',
+            '<p>Fanqie triggered a verification challenge. Complete verification in the browser and retry.</p>' +
+            (proxyAttempt.error
+              ? `<p>Proxy error: ${escapeHtml(proxyAttempt.error)}</p>`
+              : '') +
+            (!bookId
+              ? '<p>Đường dẫn chương chưa có book_id. Hãy tải lại truyện để cập nhật đường dẫn chương, rồi thử lại. Nếu vẫn gặp CAPTCHA, hãy xác minh Fanqie trong trình duyệt.</p>'
+              : ''),
           message: 'Fanqie verification challenge required in browser',
           noCache: true,
           noPrefetch: true,
@@ -1092,7 +1092,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanqienovel.com',
     name: 'Fanqie',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     imageRequestInit: {

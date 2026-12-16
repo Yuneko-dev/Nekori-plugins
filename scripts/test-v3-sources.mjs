@@ -305,7 +305,7 @@ test('Truyen4U: Latest plus genre, complete chapter list instead of preview, ima
   assert.equal(page.hasNextPage, true);
   assert.equal(
     (await plugin.search({ query: 'Book', page: 3 })).hasNextPage,
-    false,
+    true,
   );
   const { chapters } = await plugin.details({ path });
   assert.deepEqual(

@@ -19,7 +19,7 @@ async function document(ctx: Context, path: string) {
   return load(await response.text());
 }
 
-async function list(ctx: Context, path: string, page: number) {
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path);
   const items: Work[] = [];
   $('.list-truyen .row').each((_, el) => {
@@ -32,14 +32,7 @@ async function list(ctx: Context, path: string, page: number) {
       path: href.replace(ctx.baseUrl, ''),
     });
   });
-  const hasNextPage = $('.pagination a[href]')
-    .toArray()
-    .some(el => {
-      const href = el.attribs.href;
-      const next = href.match(/(?:\/trang-|[?&]page=)(\d+)/)?.[1];
-      return Number(next) > page || el.attribs.rel === 'next';
-    });
-  return { items, hasNextPage };
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function chapters($: CheerioAPI, baseUrl: string) {
@@ -60,7 +53,7 @@ function catalog(ctx: Context, page: number, filters: Values) {
   const sort = String(filters.sort || 'truyen-hot');
   const statuses = Array.isArray(filters.status) ? filters.status : [];
   const path = ['/danh-sach', sort, ...statuses, 'trang-' + page].join('/');
-  return list(ctx, path, page);
+  return list(ctx, path);
 }
 
 export default definePlugin(
@@ -69,7 +62,7 @@ export default definePlugin(
     id: 'truyenfull',
     name: 'Truyện Full',
     assets: { icon: 'icon.png' },
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: 'https://truyenfull.live',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [
@@ -109,7 +102,7 @@ export default definePlugin(
           ? catalog(ctx, page, filters)
           : { items: [], hasNextPage: false };
       const params = new URLSearchParams({ tukhoa: query, page: String(page) });
-      return list(ctx, '/tim-kiem?' + params, page);
+      return list(ctx, '/tim-kiem?' + params);
     },
     async details({ ctx, path }) {
       const $ = await document(ctx, path);

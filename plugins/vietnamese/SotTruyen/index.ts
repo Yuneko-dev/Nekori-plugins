@@ -63,10 +63,7 @@ async function list(
   else params.set('sort', options.latest ? 'latest' : 'popular');
   if (filters.genre) params.set('genre', String(filters.genre));
   if (filters.status) params.set('status', String(filters.status));
-  const { data, last_page } = await api<{ data: Story[]; last_page?: number }>(
-    ctx,
-    '/stories?' + params,
-  );
+  const { data } = await api<{ data: Story[] }>(ctx, '/stories?' + params);
   const items = data
     .filter(story => story.title && /^[\w-]+$/.test(story.slug))
     .map(story => ({
@@ -74,18 +71,7 @@ async function list(
       path: '/truyen/' + story.slug,
       cover: story.cover_image_thumb || undefined,
     }));
-  const totalPages =
-    last_page !== undefined &&
-    Number.isSafeInteger(last_page) &&
-    last_page >= page
-      ? last_page
-      : undefined;
-  return {
-    items,
-    totalPages,
-    hasNextPage:
-      totalPages !== undefined ? page < totalPages : data.length >= 20,
-  };
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function storySlug(path: string) {
@@ -127,7 +113,7 @@ export default definePlugin(
     name: 'Sọt Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://sottruyen.com',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

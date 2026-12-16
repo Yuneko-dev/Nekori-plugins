@@ -177,7 +177,7 @@ async function list(
     const item = zumiToNovelItem(raw);
     if (item) items.push(item);
   }
-  return { items, hasNextPage: json.data.length === 20 };
+  return { items, hasNextPage: items.length > 0 };
 }
 async function getNovelId(ctx: Context, slug: string): Promise<string> {
   if (!slug) return '';
@@ -208,7 +208,7 @@ export default definePlugin(
     id: 'zuminovel',
     name: 'ZumiNovel',
     baseUrl: SITE,
-    version: '1.2.0',
+    version: '1.2.1',
     assets: { icon: 'icon.png' },
     imageRequestInit: { headers: { Referer: SITE + '/' } },
     renderHomepage: () => [

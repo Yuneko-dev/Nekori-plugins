@@ -97,15 +97,7 @@ async function catalog(ctx: Context, page: number, filters: Values) {
     path: '/truyen/' + item.slug + '/',
     cover: item._embedded?.['wp:featuredmedia']?.[0]?.source_url || undefined,
   }));
-  const total = Number(response.headers.get('X-WP-TotalPages'));
-  const totalPages =
-    Number.isSafeInteger(total) && total >= page ? total : undefined;
-  return {
-    items,
-    totalPages,
-    hasNextPage:
-      totalPages !== undefined ? page < totalPages : items.length === pageSize,
-  };
+  return { items, hasNextPage: items.length > 0 };
 }
 
 export default definePlugin(
@@ -115,7 +107,7 @@ export default definePlugin(
     name: 'TruyenCV',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyencv.io',
-    version: '1.1.0',
+    version: '1.1.1',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [
       {

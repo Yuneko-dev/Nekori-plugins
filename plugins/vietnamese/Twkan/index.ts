@@ -32,7 +32,7 @@ export default definePlugin(
     name: 'Twkan',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://twkan.com',
-    version: '1.1.0',
+    version: '1.1.1',
     contentWarning: ContentWarning.Safe,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -158,15 +158,7 @@ export default definePlugin(
             });
           },
         );
-        const links = $('a[href*="/novels/newhot_0_0_"]').toArray();
-        const hasNextPage =
-          !latest &&
-          items.length > 0 &&
-          (!links.length ||
-            links.some(
-              el => Number(el.attribs.href.match(/_(\d+)\.html/)?.[1]) > page,
-            ));
-        return { items, hasNextPage };
+        return { items, hasNextPage: !latest && items.length > 0 };
       },
     );
   },

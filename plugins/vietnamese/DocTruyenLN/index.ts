@@ -37,7 +37,7 @@ async function document(ctx: Context, path: string) {
   return load(await result.text());
 }
 
-async function list(ctx: Context, path: string, page: number) {
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path);
   const novels = new Map<string, Work>();
   const novelItems = $(
@@ -75,14 +75,8 @@ async function list(ctx: Context, path: string, page: number) {
       novels.set(path, { title: name, path, cover });
     }
   });
-  const hasNextPage = $('a[rel="next"], a[href*="page="]')
-    .toArray()
-    .some(
-      el =>
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-    );
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function parseChapters($: CheerioAPI) {
@@ -99,7 +93,7 @@ function parseChapters($: CheerioAPI) {
 
 function catalog(ctx: Context, page: number, filters: Values) {
   const path = '/' + String(filters.sort || 'truyen-hot-ds');
-  return list(ctx, path + (page > 1 ? '?page=' + page : ''), page);
+  return list(ctx, path + (page > 1 ? '?page=' + page : ''));
 }
 
 export default definePlugin(
@@ -109,7 +103,7 @@ export default definePlugin(
     name: 'DocTruyenLN',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://quykiep.com',
-    version: '1.1.0',
+    version: '1.1.1',
     imageRequestInit,
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [

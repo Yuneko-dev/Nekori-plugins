@@ -242,15 +242,7 @@ async function list(
   const endpoint = options.query ? '/v4/search/stories' : '/api/v3/stories';
   const data = await fetchJson(ctx, endpoint + '?' + params);
   const items = mapStories(getStories(data));
-  if (!isRecord(data) || !Array.isArray(data.stories))
-    return { items, hasNextPage: false };
-  const hasNextPage =
-    typeof data.total === 'number'
-      ? offset + PAGE_SIZE < data.total
-      : 'nextUrl' in data
-        ? Boolean(data.nextUrl)
-        : data.stories.length === PAGE_SIZE;
-  return { items, hasNextPage };
+  return { items, hasNextPage: items.length > 0 };
 }
 
 async function catalog(ctx: Context, page: number, filters: Values) {
@@ -277,7 +269,7 @@ export default definePlugin(
     name: 'Wattpad',
     assets: { icon: 'icon.png' },
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [

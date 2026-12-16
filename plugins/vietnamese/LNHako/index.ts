@@ -28,14 +28,17 @@ const baseUrl = 'https://ln.hako.vn';
 
 async function document(ctx: Context, path: string) {
   const response = await ctx.fetch(ctx.baseUrl + path);
-  if (!response.ok) throw new Error('Hako HTTP ' + response.status);
-  const $ = load(await response.text());
+  const html = await response.text();
+  const $ = load(html);
   const error = $('.error-page').first();
   if (error.length) {
     const name = error.find('.error-name').first().text().trim();
     const note = error.find('.error-note').first().text().trim();
     throw new Error(`Hako error: ${name} - ${note}`);
   }
+  if (!response.ok) throw new Error('Hako HTTP ' + response.status);
+  if (!html.trim())
+    throw new Error('Failed to fetch valid HTML from ' + ctx.baseUrl);
   return $;
 }
 
@@ -55,7 +58,9 @@ async function list(ctx: Context, url: URL, page: number) {
     }
   });
 
-  const hasNextPage = $('.pagination a[href], a[rel=next]')
+  const hasNextPage = $(
+    '.pagination-footer a[href], .pagination_wrap a[href], .pagination a[href], a[rel=next]',
+  )
     .toArray()
     .some(el => {
       const href = el.attribs.href;
@@ -73,7 +78,7 @@ export default definePlugin(
     id: 'ln.hako.vn',
     name: 'Hako Novel',
     assets: { icon: 'icon.png' },
-    version: '1.4.0',
+    version: '1.4.1',
     baseUrl,
     imageRequestInit: { headers: { Referer: baseUrl } },
     getSettings: () => [
@@ -149,27 +154,38 @@ export default definePlugin(
       },
     ],
     search({ ctx, query, page, filters }) {
+      const author = String(filters.author ?? '');
+      const illustrator = String(filters.illustrator ?? '');
+      const status = String(filters.status ?? '0');
+      const sapxep = String(filters.sapxep ?? '');
+      const seriestype = String(filters.seriestype ?? '0');
+      const genres = filters.genres as Partial<Exclusions> | undefined;
+      const include = Array.isArray(genres?.include) ? genres.include : [];
+      const exclude = Array.isArray(genres?.exclude) ? genres.exclude : [];
+      const hasCustomFilter =
+        Boolean(author.trim() || illustrator.trim() || sapxep) ||
+        (status !== '' && status !== '0') ||
+        (seriestype !== '' && seriestype !== '0') ||
+        include.length > 0 ||
+        exclude.length > 0;
+      const trimmedQuery = query.trim();
+
       let url: URL;
-      if (Object.keys(filters).length) {
+      if (!trimmedQuery || hasCustomFilter) {
         url = new URL(ctx.baseUrl + '/tim-kiem-nang-cao');
-        for (const key of [
-          'author',
-          'illustrator',
-          'status',
-          'sapxep',
-          'seriestype',
-        ]) {
-          url.searchParams.set(key, String(filters[key]));
-        }
-        const genres = filters.genres as Exclusions;
-        if (genres.include.length)
-          url.searchParams.set('selectgenres', genres.include.join(','));
-        if (genres.exclude.length)
-          url.searchParams.set('rejectgenres', genres.exclude.join(','));
-        if (query) url.searchParams.set('title', query);
+        url.searchParams.set('author', author);
+        url.searchParams.set('illustrator', illustrator);
+        url.searchParams.set('status', status || '0');
+        url.searchParams.set('sapxep', sapxep);
+        url.searchParams.set('seriestype', seriestype || '0');
+        if (include.length)
+          url.searchParams.set('selectgenres', include.join(','));
+        if (exclude.length)
+          url.searchParams.set('rejectgenres', exclude.join(','));
+        if (trimmedQuery) url.searchParams.set('title', trimmedQuery);
       } else {
         url = new URL(ctx.baseUrl + '/tim-kiem');
-        url.searchParams.set('keywords', query);
+        url.searchParams.set('keywords', trimmedQuery);
       }
       return list(ctx, url, page);
     },
@@ -408,7 +424,7 @@ export default definePlugin(
           ? ChapterLayout.Volume
           : ChapterLayout.Flat,
         chapters: parsedChapters,
-        alternativeNames: novel.alternativeNames,
+        alternativeNames: novel.alternativeNames.length ? novel.alternativeNames : undefined,
       };
     },
     async chapter({ ctx, path: chapterPath }) {

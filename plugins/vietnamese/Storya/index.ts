@@ -38,7 +38,7 @@ function cover(ctx: Context, src?: string) {
   return /^https?:$/.test(value.protocol) ? value.href : undefined;
 }
 
-async function list(ctx: Context, path: string, page: number) {
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path, true);
   const novels = new Map<string, Work>();
   $('main a[href^="/vi/stories/"]').each((_, el) => {
@@ -60,14 +60,8 @@ async function list(ctx: Context, path: string, page: number) {
         cover: cover(ctx, img.attr('src')),
       });
   });
-  const hasNextPage = $('a[rel="next"], a[href*="page="]')
-    .toArray()
-    .some(
-      el =>
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href.match(/[?&]page=(\d+)/)?.[1]) > page,
-    );
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 function chapters(
   ctx: Context,
@@ -105,14 +99,14 @@ async function catalog(
   const { genre, status, sort } = filters;
   if (!latest && !genre && !status && !sort) {
     const items =
-      page === 1 ? (await list(ctx, '/vi/rankings?tab=week', page)).items : [];
+      page === 1 ? (await list(ctx, '/vi/rankings?tab=week')).items : [];
     return { items, hasNextPage: false };
   }
   const params = new URLSearchParams({ page: String(page) });
   if (genre) params.set('genre', String(genre));
   if (status) params.set('status', String(status));
   if (sort || !latest) params.set('sort', String(sort || 'reads'));
-  return list(ctx, '/vi/stories?' + params, page);
+  return list(ctx, '/vi/stories?' + params);
 }
 
 export default definePlugin(
@@ -122,7 +116,7 @@ export default definePlugin(
     name: 'Storya',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://storya.click',
-    version: '1.2.0',
+    version: '1.2.1',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -181,7 +175,6 @@ export default definePlugin(
       return list(
         ctx,
         '/vi/search?' + new URLSearchParams({ q, page: String(page) }),
-        page,
       );
     },
     async details({ ctx, path }) {

@@ -29,7 +29,22 @@ async function document(ctx: Context, path: string, listing = false) {
   return load(html);
 }
 
-async function list(ctx: Context, path: string, page: number) {
+const genres = [
+  { label: 'Phiêu Lưu', value: 'phieu-luu' },
+  { label: 'Hành Động', value: 'hanh-dong' },
+  { label: 'Viễn Tưởng', value: 'vien-tuong' },
+  { label: 'Bí Ẩn', value: 'bi-an' },
+  { label: 'Hài Hước', value: 'hai-huoc' },
+  { label: 'Cổ Điển', value: 'co-dien' },
+  { label: 'Lịch Sử', value: 'lich-su' },
+  { label: 'Tiểu Thuyết', value: 'tieu-thuyet' },
+  { label: 'Truyện Ngắn', value: 'truyen-ngan' },
+  { label: 'Ngôn Tình', value: 'ngon-tinh' },
+  { label: 'Kinh Dị', value: 'kinh-di' },
+  { label: 'Siêu Nhiên', value: 'sieu-nhien' },
+];
+
+async function list(ctx: Context, path: string) {
   const $ = await document(ctx, path, true);
   const stories = $('.storylist .story');
   const novels = new Map<string, Work>();
@@ -51,15 +66,8 @@ async function list(ctx: Context, path: string, page: number) {
     });
   });
 
-  const hasNextPage = $('a[rel=next],a[href*="page="]')
-    .toArray()
-    .some(el => {
-      return (
-        el.attribs.rel === 'next' ||
-        Number(el.attribs.href?.match(/[?&]page=(\d+)/)?.[1]) > page
-      );
-    });
-  return { items: [...novels.values()], hasNextPage };
+  const items = [...novels.values()];
+  return { items, hasNextPage: items.length > 0 };
 }
 
 function catalog(
@@ -68,12 +76,13 @@ function catalog(
   filters: Values,
   isLatest = false,
 ) {
-  const path = '/the-loai/' + filters.genre + '/';
+  const selected = genres.find(option => option.value === filters.genre);
+  const path = '/the-loai/' + (selected?.value || 'ngon-tinh') + '/';
   const params = new URLSearchParams();
   if (isLatest) params.set('filter', 'new');
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
-  return list(ctx, query ? path + '?' + query : path, page);
+  return list(ctx, query ? path + '?' + query : path);
 }
 
 export default definePlugin(
@@ -83,7 +92,7 @@ export default definePlugin(
     name: 'Truyen4U',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyen4u.com',
-    version: '1.2.0',
+    version: '1.2.1',
     contentWarning: ContentWarning.Mixed,
     imageRequestInit: { headers: { Referer: 'https://truyen4u.com/' } },
     renderHomepage: () => [
@@ -96,20 +105,7 @@ export default definePlugin(
         label: 'Thể loại',
         type: InputType.Picker,
         defaultValue: 'ngon-tinh',
-        options: [
-          { label: 'Phiêu Lưu', value: 'phieu-luu' },
-          { label: 'Hành Động', value: 'hanh-dong' },
-          { label: 'Viễn Tưởng', value: 'vien-tuong' },
-          { label: 'Bí Ẩn', value: 'bi-an' },
-          { label: 'Hài Hước', value: 'hai-huoc' },
-          { label: 'Cổ Điển', value: 'co-dien' },
-          { label: 'Lịch Sử', value: 'lich-su' },
-          { label: 'Tiểu Thuyết', value: 'tieu-thuyet' },
-          { label: 'Truyện Ngắn', value: 'truyen-ngan' },
-          { label: 'Ngôn Tình', value: 'ngon-tinh' },
-          { label: 'Kinh Dị', value: 'kinh-di' },
-          { label: 'Siêu Nhiên', value: 'sieu-nhien' },
-        ],
+        options: genres,
       },
     ],
     search({ ctx, page, query, filters }) {
@@ -121,7 +117,6 @@ export default definePlugin(
       return list(
         ctx,
         '/tim-kiem/' + encodeURIComponent(needle) + '?page=' + page,
-        page,
       );
     },
     async details({ ctx, path }) {

@@ -6,7 +6,7 @@
   "type": "module",
   "nekoriRevisions": {
     "api": "d503d948013dea67ee9bec9e24a2a3684991fd90",
-    "reader": "90dde314ed55d6aedda8e89fd9dfad62802b3cf0"
+    "reader": "70e2754a78c34ce8d3fc057e7ba3b226603d6588"
   },
   "scripts": {
     "setup": "npm run setup:deps && npm ci && npm run setup:link",

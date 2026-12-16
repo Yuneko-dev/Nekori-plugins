@@ -424,7 +424,9 @@ export default definePlugin(
           ? ChapterLayout.Volume
           : ChapterLayout.Flat,
         chapters: parsedChapters,
-        alternativeNames: novel.alternativeNames.length ? novel.alternativeNames : undefined,
+        alternativeNames: novel.alternativeNames.length
+          ? novel.alternativeNames
+          : undefined,
       };
     },
     async chapter({ ctx, path: chapterPath }) {

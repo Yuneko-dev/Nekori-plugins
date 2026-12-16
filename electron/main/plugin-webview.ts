@@ -22,7 +22,7 @@ export class ElectronPluginWebView {
 
   constructor(
     session: Session,
-    options: { bootstrap: string; userAgent?: string },
+    options: { bootstrap: string; userAgent?: string; allowedOrigin?: string },
     private closed: (code: string, message: string) => void,
   ) {
     this.window = new BrowserWindow({

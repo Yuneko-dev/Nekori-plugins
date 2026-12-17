@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import process from 'node:process';
 
 import init, { type WebViewBackend } from '@nekori/api';
 import { app, session } from 'electron';
+import { build } from 'esbuild';
 
-import { ElectronPluginWebView } from '../../electron/main/plugin-webview';
+import {
+  ElectronPluginWebView,
+  normalizeOrigin,
+} from '../../electron/main/plugin-webview';
 
 app.setPath('userData', join(process.env.NEKORI_WEBVIEW_CHECK!, 'profile'));
 app.on('window-all-closed', () => {
@@ -55,9 +59,20 @@ const backend: WebViewBackend = {
   },
 };
 
+let otherSite = '';
+const otherServer = createServer((_request, response) => {
+  response.writeHead(200, { 'Content-Type': 'text/html' });
+  response.end('<title>Other origin</title><p id="other">escaped</p>');
+});
+
 const server = createServer((request, response) => {
   if (request.url === '/redirect') {
     response.writeHead(302, { Location: '/dynamic' });
+    response.end();
+    return;
+  }
+  if (request.url === '/cross-redirect') {
+    response.writeHead(302, { Location: otherSite + '/escaped' });
     response.end();
     return;
   }
@@ -70,7 +85,74 @@ const server = createServer((request, response) => {
   );
 });
 
+async function loadTemplateCode(): Promise<string> {
+  const active = 'plugins/vietnamese/Template/index.ts';
+  const built = '.js/plugins/vietnamese/Template.js';
+  if (existsSync(active) && existsSync(built))
+    return readFileSync(built, 'utf8');
+  const entry = existsSync(active)
+    ? active
+    : 'plugins/vietnamese/broken_Template/index.ts';
+  return (
+    await build({
+      entryPoints: [entry],
+      write: false,
+      bundle: true,
+      minify: true,
+      charset: 'utf8',
+      format: 'cjs',
+      target: 'es2020',
+      packages: 'external',
+      tsconfigRaw: { compilerOptions: {} },
+    })
+  ).outputFiles[0].text;
+}
+
 async function check() {
+  assert.equal(
+    normalizeOrigin('https://Example.COM:443/path'),
+    'https://example.com',
+  );
+  assert.equal(normalizeOrigin('http://example.com:80'), 'http://example.com');
+  assert.equal(
+    normalizeOrigin('https://example.com:8443'),
+    'https://example.com:8443',
+  );
+  assert.equal(normalizeOrigin('https://[::1]:443/chapters'), 'https://[::1]');
+  for (const invalid of [
+    '',
+    '   ',
+    'ftp://example.com',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'about:blank',
+    'https://user:pass@example.com',
+    'https://@example.com',
+    'https://*.example.com',
+    'https://example.com\\evil.com',
+    'https://example.com:0',
+    'https://example.com:65536',
+    'https://example.com:',
+    ' https://example.com',
+    'https://example.com\n',
+  ]) {
+    assert.equal(normalizeOrigin(invalid), null, `Expected null: ${invalid}`);
+    assert.throws(
+      () =>
+        new ElectronPluginWebView(
+          session.defaultSession,
+          { bootstrap: '', allowedOrigin: invalid },
+          () =>
+            assert.fail('Should not open WebView for invalid allowedOrigin'),
+        ),
+      /Invalid allowedOrigin/,
+    );
+  }
+  await new Promise<void>(resolve =>
+    otherServer.listen(0, '127.0.0.1', resolve),
+  );
+  const otherPort = (otherServer.address() as { port: number }).port;
+  otherSite = 'http://127.0.0.1:' + otherPort;
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
   const site = 'http://127.0.0.1:' + port;
@@ -163,9 +245,88 @@ async function check() {
     /HTTP 403/,
   );
   await runtime.remove('legacy');
+  const allowedSource = await runtime.load(
+    'allowed',
+    `
+    const {webview}=require('@nekori/webview');
+    const {definePlugin,NekoriEvents}=require('@nekori/api/plugin');
+    module.exports.default=definePlugin({apiVersion:3,id:'allowed',name:'Allowed',version:'1.0.0',baseUrl:${JSON.stringify(site)},assets:{icon:'icon.svg'},
+      renderHomepage:()=>[], search:()=>({items:[],hasNextPage:false}),
+      details:({path})=>({path,title:'Allowed',layout:'flat',chapters:[]}),
+      async chapter({ctx,path}) {
+        const other=${JSON.stringify(otherSite)};
+        const value=await webview.run({signal:ctx.signal,timeout:10000,allowedOrigin:ctx.baseUrl},async page=>{
+          if(path==='same-origin') {
+            await page.load(ctx.baseUrl+'/redirect');
+            await page.waitFor('return document.querySelector("#result").textContent==="ready";');
+            return page.evaluate('return {title:document.title,origin:location.origin,path:location.pathname};');
+          }
+          if(path==='same-origin-html') {
+            await page.loadHtml('<p id="ok">same</p>',{baseURL:ctx.baseUrl+'/fixture'});
+            return page.evaluate('return {text:document.querySelector("#ok").textContent,origin:location.origin};');
+          }
+          if(path==='cross-load') {
+            await page.load(other+'/blocked');
+            return 'unexpected';
+          }
+          if(path==='cross-html') {
+            await page.loadHtml('<p>bad</p>',{baseURL:other+'/blocked'});
+            return 'unexpected';
+          }
+          if(path==='cross-redirect') {
+            await page.load(ctx.baseUrl+'/cross-redirect');
+            return 'unexpected';
+          }
+          if(path==='settled-external-click') {
+            await page.load(ctx.baseUrl+'/dynamic');
+            await page.waitFor('return document.querySelector("#result").textContent==="ready";');
+            await page.evaluate('setTimeout(()=>{location.href=args.url;},10);return true;',{url:other+'/escaped'});
+            await new Promise(r=>setTimeout(r,150));
+            return page.evaluate('return {origin:location.origin,path:location.pathname};');
+          }
+        });
+        return {state:'ready',html:JSON.stringify(value)};
+      }
+    },events=>{events.handle(NekoriEvents.HomepageAction,()=>({items:[],hasNextPage:false}));});`,
+    'allowed',
+    true,
+    { language: 'English' },
+  );
+  const allowedChapter = async (path: string) => {
+    console.log('Checking allowedOrigin:', path);
+    return JSON.parse(
+      (await allowedSource.chapter({ path, work: '/book' })).html!,
+    );
+  };
+  assert.deepEqual(await allowedChapter('same-origin'), {
+    title: 'Network page',
+    origin: site,
+    path: '/dynamic',
+  });
+  assert.deepEqual(await allowedChapter('same-origin-html'), {
+    text: 'same',
+    origin: site,
+  });
+  await assert.rejects(
+    allowedChapter('cross-load'),
+    /WEBVIEW_NAVIGATION_BLOCKED/,
+  );
+  await assert.rejects(
+    allowedChapter('cross-html'),
+    /WEBVIEW_NAVIGATION_BLOCKED/,
+  );
+  await assert.rejects(
+    allowedChapter('cross-redirect'),
+    /WEBVIEW_NAVIGATION_BLOCKED/,
+  );
+  assert.deepEqual(await allowedChapter('settled-external-click'), {
+    origin: site,
+    path: '/dynamic',
+  });
+  await runtime.remove('allowed');
   const template = await runtime.load(
     'template.id',
-    readFileSync('.js/plugins/vietnamese/Template.js', 'utf8'),
+    await loadTemplateCode(),
     'template.id',
     true,
     { language: 'Tiếng Việt' },
@@ -187,7 +348,7 @@ async function check() {
   assert.equal(pages.size, 0);
   assert.equal(listeners.size, 0);
   console.log(
-    'PASS: eight WebView APIs, init order/frame isolation, async JSON, real origin, network/redirect/CSP, WASM, show/hide, errors, navigation, cancellation and LNReader adapter',
+    'PASS: eight WebView APIs, allowedOrigin enforcement, init order/frame isolation, async JSON, real origin, network/redirect/CSP, WASM, show/hide, errors, navigation, cancellation and LNReader adapter',
   );
 }
 
@@ -197,12 +358,14 @@ void app
   .then(
     () => {
       server.close();
+      otherServer.close();
       app.exit(0);
     },
     error => {
       console.error(error);
       pages.forEach(page => page.close());
       server.close();
+      otherServer.close();
       app.exit(1);
     },
   );

@@ -8,6 +8,7 @@ export class PluginWebViewDocuments {
   constructor(
     private contents: WebContents,
     private bootstrap: string,
+    private allowedOrigin?: string,
   ) {}
 
   async install(script?: string) {
@@ -17,7 +18,10 @@ export class PluginWebViewDocuments {
       await debug.sendCommand('Page.removeScriptToEvaluateOnNewDocument', {
         identifier: this.scriptId,
       });
-    const source = `if (window === window.top) { Object.defineProperty(window, '__nekoriWebViewTransport', {value: Object.freeze({ postMessage: window.__nekoriWebViewPost })});\n${this.bootstrap}\n${this.scripts.join('\n')}\n}`;
+    const originCheck = this.allowedOrigin
+      ? ` && window.location.origin === ${JSON.stringify(this.allowedOrigin)}`
+      : '';
+    const source = `if (window === window.top${originCheck}) { Object.defineProperty(window, '__nekoriWebViewTransport', {value: Object.freeze({ postMessage: window.__nekoriWebViewPost })});\n${this.bootstrap}\n${this.scripts.join('\n')}\n}`;
     this.scriptId = (
       await debug.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
         source,

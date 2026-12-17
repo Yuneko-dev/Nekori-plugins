@@ -35,21 +35,25 @@ async function boot() {
     postMessage(raw) {
       const message = parseEnvelope(raw, config.documentId);
       if (message.kind === 'command') {
-        transport.onmessage?.({
-          data: JSON.stringify({
-            protocolVersion: 1,
-            documentId: config.documentId,
-            kind: 'result',
-            requestId: message.requestId,
-            ...(message.method === 'media.requestProtectedPlayback'
-              ? { payload: true }
+        const result =
+          message.method === 'media.requestProtectedPlayback'
+            ? { payload: true }
+            : message.method === 'image.errorReason'
+              ? { payload: null }
               : {
                   error: {
                     code: 'unsupported_request',
                     message:
                       'Unsupported Electron reader request: ' + message.method,
                   },
-                }),
+                };
+        transport.onmessage?.({
+          data: JSON.stringify({
+            protocolVersion: 1,
+            documentId: config.documentId,
+            kind: 'result',
+            requestId: message.requestId,
+            ...result,
           }),
         });
       } else if (message.kind === 'event') {

@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
 import customRules from './eslint/rules.js';
 
 // Dump of globals that are available in the Hermes runtime, which is used by React Native.
-// hermes@250829098.0.16 - React Native 0.87
+// hermes@260318099.0.9 - React Native 0.89.1
 const globalsHermes = [
   // ECMAScript globals newer than ES2020,
   // but available in the target Hermes runtime.

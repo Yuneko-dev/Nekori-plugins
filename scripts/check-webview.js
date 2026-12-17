@@ -15,7 +15,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  external: ['electron'],
+  external: ['electron', 'esbuild'],
 });
 const env = { ...process.env, NEKORI_WEBVIEW_CHECK: output };
 delete env.ELECTRON_RUN_AS_NODE;

@@ -132,7 +132,7 @@ export default definePlugin(
       customCSS: 'reader.css',
     },
     imageRequestInit: { headers: { Referer: baseUrl } },
-    defaultContentType: ContentType.Novel,
+    defaultContentType: ContentType.Mixed,
     contentWarning: ContentWarning.Safe,
     outputTarget: OutputTarget.JavaScript,
 

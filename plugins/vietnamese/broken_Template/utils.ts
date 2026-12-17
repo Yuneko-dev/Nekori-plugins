@@ -60,7 +60,7 @@ export const books = [
     genres: ['Phiêu lưu'],
     rating: 3,
     date: '2026-08-02T00:00:00.000Z',
-    types: [ContentType.Novel, ContentType.Video, ContentType.Novel],
+    types: [ContentType.Mixed, ContentType.Video, ContentType.Mixed],
   },
 ];
 

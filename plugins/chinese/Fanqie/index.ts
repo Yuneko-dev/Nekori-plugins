@@ -137,12 +137,6 @@ function extractInitialState(html: string): UnknownRecord | undefined {
   return undefined;
 }
 
-function resolveContentType(hasText: boolean, hasImages: boolean): ContentType {
-  if (hasText && hasImages) return ContentType.Mixed;
-  if (hasImages) return ContentType.Image;
-  return ContentType.Novel;
-}
-
 let preferredProxy = '';
 
 class Fanqie {
@@ -426,13 +420,11 @@ class Fanqie {
     if (/data-fanqie-type=["']pay_tag["']/i.test(decoded)) {
       return { error: 'Proxy returned a locked chapter preview' };
     }
-    const body = this.renderChapterBody(decoded, true);
-    if (!body.html) {
+    let html = this.renderChapterBody(decoded, true);
+    if (!html) {
       return { error: 'Proxy chapter content was empty after cleaning' };
     }
 
-    let html = body.html;
-    let hasText = body.hasText;
     if (authorSpeak) {
       const note = this.formatSummary(authorSpeak);
       if (note) {
@@ -441,14 +433,13 @@ class Fanqie {
           .map(line => `<p>${escapeHtml(line)}</p>`)
           .join('');
         html += `<hr /><p><strong>作者有话说：</strong></p>${noteHtml}`;
-        hasText = true;
       }
     }
 
     return {
       result: {
         state: ChapterState.Ready,
-        contentType: resolveContentType(hasText, body.hasImages),
+        contentType: ContentType.Novel,
         html,
       },
     };
@@ -850,14 +841,7 @@ class Fanqie {
     };
   }
 
-  private renderChapterBody(
-    rawHtml: string,
-    fromProxy = false,
-  ): {
-    html: string;
-    hasText: boolean;
-    hasImages: boolean;
-  } {
+  private renderChapterBody(rawHtml: string, fromProxy = false): string {
     let source = rawHtml;
     const bodyMatch = source.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
     if (bodyMatch) {
@@ -880,15 +864,12 @@ class Fanqie {
     }
 
     const parts: string[] = [];
-    let hasText = false;
-    let hasImages = false;
 
     const pushLine = (rawLine: string) => {
       const text = rawLine.replace(/[\u00a0\u3000]+/g, ' ').trim();
       if (!text) return;
       if (fromProxy && PROXY_WATERMARK_RE.test(text)) return;
       parts.push(`<p>${escapeHtml(text)}</p>`);
-      hasText = true;
     };
 
     root.find('p, h1, h2, h3, h4, h5, h6, img').each((_idx, el) => {
@@ -901,7 +882,6 @@ class Fanqie {
         );
         if (src) {
           parts.push(`<img src="${escapeAttr(src)}" />`);
-          hasImages = true;
         }
         return;
       }
@@ -919,7 +899,7 @@ class Fanqie {
       }
     }
 
-    return { html: parts.join(''), hasText, hasImages };
+    return parts.join('');
   }
 
   async chapter(chapterPath: string, work: string): Promise<ChapterResult> {
@@ -1015,8 +995,7 @@ class Fanqie {
       const proxyAttempt = await this.fetchFromProxy(itemId, bookId);
       if (proxyAttempt.result) return proxyAttempt.result;
 
-      const body = this.renderChapterBody(decodedContent);
-      const contentType = resolveContentType(body.hasText, body.hasImages);
+      const previewHtml = this.renderChapterBody(decodedContent);
       const proxyNote = proxyAttempt.error
         ? `<p>Proxy error: ${escapeHtml(proxyAttempt.error)}</p>` +
           '<p>Nếu kết nối bị timeout, hãy đổi máy chủ nội dung trong cài đặt Fanqie hoặc thử mạng khác/VPN. Đổi DNS không khắc phục được mọi lỗi chặn IP hay định tuyến.</p>'
@@ -1034,8 +1013,8 @@ class Fanqie {
 
       return {
         state: ChapterState.Checkpoint,
-        contentType,
-        html: `${body.html}${noticeHtml}`,
+        contentType: ContentType.Novel,
+        html: `${previewHtml}${noticeHtml}`,
         message: proxyAttempt.error
           ? `Locked chapter proxy failed (${proxyAttempt.error})`
           : isPaidPublication
@@ -1046,15 +1025,15 @@ class Fanqie {
       };
     }
 
-    const body = this.renderChapterBody(decodedContent);
-    if (!body.html) {
+    const contentHtml = this.renderChapterBody(decodedContent);
+    if (!contentHtml) {
       throw new Error('Fanqie chapter content was empty or unavailable');
     }
 
     return {
       state: ChapterState.Ready,
-      contentType: resolveContentType(body.hasText, body.hasImages),
-      html: body.html,
+      contentType: ContentType.Novel,
+      html: contentHtml,
     };
   }
 
@@ -1092,7 +1071,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanqienovel.com',
     name: 'Fanqie',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     imageRequestInit: {

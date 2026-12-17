@@ -74,6 +74,11 @@ async function fetchJson<T>(ctx: Context, path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+function mapContentType(type?: string): ContentType | undefined {
+  if (!type) return undefined;
+  return type === 'novel' ? ContentType.Novel : ContentType.Image;
+}
+
 async function list(
   ctx: Context,
   path: string,
@@ -82,11 +87,15 @@ async function list(
 ) {
   const params = new URLSearchParams({ ...options, page: String(page) });
   const data = await fetchJson<ComicListResponse>(ctx, path + '?' + params);
-  const items = (data.comics || []).map(c => ({
-    title: c.title,
-    path: '/comics/' + c.id,
-    cover: c.thumbnail || undefined,
-  }));
+  const items = (data.comics || []).map(c => {
+    const contentType = mapContentType(c.type);
+    return {
+      title: c.title,
+      path: '/comics/' + c.id,
+      cover: c.thumbnail || undefined,
+      ...(contentType ? { contentType } : {}),
+    };
+  });
   return { items, hasNextPage: page < data.total_pages };
 }
 
@@ -133,7 +142,7 @@ export default definePlugin(
     id: 'truyenkira.vn',
     name: 'TruyenKira',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png', customCSS: 'style.css', customJS: 'index.js' },
     defaultContentType: ContentType.Mixed,
     contentWarning: ContentWarning.Safe,
@@ -151,6 +160,7 @@ export default definePlugin(
     async details({ ctx, path }) {
       const slug = path.replace(/^\/+/, '').replace(/^comics\//, '');
       const data = await fetchJson<ComicDetail>(ctx, '/comics/' + slug);
+      const workContentType = mapContentType(data.type);
       const genres = (data.genres || []).map(g => g.name);
       if (data.type) genres.unshift(data.type === 'novel' ? 'Novel' : 'Manga');
       const author = data.author?.name || data.authors;
@@ -168,6 +178,7 @@ export default definePlugin(
           const chapter: Chapter = {
             title: ch.name,
             path: `/chapters/${data.id}/${ch.id}`,
+            ...(workContentType ? { contentType: workContentType } : {}),
             number: chapterNumber,
             page: `Chương ${volStart} - ${volStart + CHAPTERS_PER_VOLUME - 1}`,
             releasedAt: Number.isFinite(released)
@@ -180,6 +191,7 @@ export default definePlugin(
         path: '/comics/' + data.id,
         title: data.title,
         cover: data.thumbnail || undefined,
+        ...(workContentType ? { contentType: workContentType } : {}),
         authors: author ? [author] : [],
         summary: data.description || '',
         genres,
@@ -203,7 +215,6 @@ export default definePlugin(
       if (res.status === 401 || res.status === 402 || res.status === 403) {
         return {
           state: ChapterState.Checkpoint,
-          contentType: ContentType.Image,
           html: `<div><p>Chương này yêu cầu đăng nhập hoặc trả phí trên truyenkira.net.</p></div>`,
           message: 'Chapter requires login or purchase',
           noCache: true,
@@ -215,40 +226,49 @@ export default definePlugin(
       }
       const data = (await res.json()) as ChapterContentResponse;
 
-      if (data.images && data.images.length > 0) {
-        const figures = data.images
-          .sort((a, b) => a.page - b.page)
-          .map(
-            img =>
-              `<figure><img src="${encodeHtmlEntities(
-                img.src,
-              )}" alt="Page ${img.page}" loading="lazy" /></figure>`,
-          )
+      const figures = data.images?.length
+        ? data.images
+            .slice()
+            .sort((a, b) => a.page - b.page)
+            .map(
+              img =>
+                `<figure><img src="${encodeHtmlEntities(
+                  img.src,
+                )}" alt="Page ${img.page}" loading="lazy" /></figure>`,
+            )
+            .join('\n')
+        : '';
+
+      const explicitType = mapContentType(data.type);
+      const text = (data.textContent || '').trim();
+      if (text) {
+        const paragraphs = text
+          .split(/\n{1,}/)
+          .map(line => line.trim())
+          .filter(Boolean)
+          .map(line => `<p>${encodeHtmlEntities(line)}</p>`)
           .join('\n');
+        const body = figures ? `${paragraphs}\n${figures}` : paragraphs;
+
         return {
           state: ChapterState.Ready,
-          contentType: ContentType.Image,
-          html: `<div class="truyenkira-pages">\n${figures}\n</div>`,
+          ...(explicitType ? { contentType: explicitType } : {}),
+          html: `<div>\n${body}\n</div>`,
         };
       }
 
-      const text = (data.textContent || '').trim();
-      if (!text) {
-        throw new Error('Chapter content is empty or locked.');
+      if (figures) {
+        const isNovel = explicitType === ContentType.Novel;
+        return {
+          state: ChapterState.Ready,
+          ...(explicitType ? { contentType: explicitType } : {}),
+          html: isNovel
+            ? `<div>\n${figures}\n</div>`
+            : `<div class="truyenkira-pages">\n${figures}\n</div>`,
+        };
       }
 
-      const paragraphs = text
-        .split(/\n{1,}/)
-        .map(line => line.trim())
-        .filter(Boolean)
-        .map(line => `<p>${encodeHtmlEntities(line)}</p>`)
-        .join('\n');
-
-      return {
-        state: ChapterState.Ready,
-        contentType: ContentType.Novel,
-        html: `<div>\n${paragraphs}\n</div>`,
-      };
+      throw new Error('Chapter content is empty or locked.');
     },
   },
   events => {

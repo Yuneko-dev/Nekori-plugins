@@ -457,11 +457,7 @@ class Ciweimao {
 
     return {
       state: ChapterState.Ready,
-      contentType: hasImages
-        ? hasText
-          ? ContentType.Mixed
-          : ContentType.Image
-        : ContentType.Novel,
+      contentType: ContentType.Novel,
       html: $content.html() || '',
     };
   }
@@ -491,7 +487,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: 'https://www.ciweimao.com',
     assets: { icon: 'icon.svg' },
     imageRequestInit: {

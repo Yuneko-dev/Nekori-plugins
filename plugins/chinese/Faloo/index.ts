@@ -410,14 +410,11 @@ class Faloo {
     contentEl.find('.c_c1, .c_c3, .c_c4').remove();
     const parts: string[] = [];
     let pendingText = '';
-    let hasText = false;
-    let hasImages = false;
     const flushText = () => {
       for (const line of pendingText.split('\n')) {
         const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
         if (text) {
           parts.push(`<p>${escapeHtml(text)}</p>`);
-          hasText = true;
         }
       }
       pendingText = '';
@@ -435,7 +432,6 @@ class Faloo {
         if (src && !/\/novel2\//i.test(src)) {
           flushText();
           parts.push(`<img src="${escapeAttr(src)}" />`);
-          hasImages = true;
         }
         return;
       }
@@ -454,7 +450,7 @@ class Faloo {
     if (hasCheckpointUi) {
       return {
         state: ChapterState.Checkpoint,
-        contentType: hasImages ? ContentType.Mixed : ContentType.Novel,
+        contentType: ContentType.Novel,
         html:
           contentHtml +
           '<p>此章节为VIP付费章节，请在飞卢小说网登录并订阅后阅读。</p>' +
@@ -468,11 +464,7 @@ class Faloo {
     if (contentHtml) {
       return {
         state: ChapterState.Ready,
-        contentType: hasImages
-          ? hasText
-            ? ContentType.Mixed
-            : ContentType.Image
-          : ContentType.Novel,
+        contentType: ContentType.Novel,
         html: contentHtml,
       };
     }
@@ -513,7 +505,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'faloo.com',
     name: 'Faloo',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: 'https://www.faloo.com',
     assets: { icon: 'icon.png' },
     imageRequestInit: {

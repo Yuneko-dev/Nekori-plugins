@@ -252,8 +252,14 @@ test('DocTruyenLN: Popular only, POST search is single-page, chapter pagination 
 
 test('TruyenKira: single updated feed, filtered comics, volume labels, images, text and locked chapters', async () => {
   const path = '/comics/book';
+  const novelPath = '/comics/novel-book';
   const comic = { id: 'book', title: 'Book' };
-  const list = JSON.stringify({ comics: [comic], total_pages: 2 });
+  const novelComic = { id: 'novel-book', title: 'Novel Book', type: 'novel' };
+  const mangaComic = { id: 'manga-book', title: 'Manga Book', type: 'manga' };
+  const list = JSON.stringify({
+    comics: [comic, novelComic, mangaComic],
+    total_pages: 2,
+  });
   const { plugin, requests } = await fixture(
     'vietnamese/TruyenKira',
     'truyenkira.vn',
@@ -279,14 +285,40 @@ test('TruyenKira: single updated feed, filtered comics, volume labels, images, t
       }),
       [path + '/chapters/51']: JSON.stringify({ textContent: 'A & B\n<tag>' }),
       [path + '/chapters/53']: new globalThis.Response(null, { status: 402 }),
+      [novelPath]: JSON.stringify({
+        ...novelComic,
+        genres: [{ name: 'Fantasy' }],
+        chapters: [
+          { id: 1, name: 'Chương 1' },
+          { id: 2, name: 'Chương 2' },
+          { id: 3, name: 'Chương 3' },
+        ],
+      }),
+      [novelPath + '/chapters/1']: JSON.stringify({
+        type: 'novel',
+        textContent: 'Prose line',
+        images: [{ page: 1, src: 'https://i.test/illus.jpg' }],
+      }),
+      [novelPath + '/chapters/2']: JSON.stringify({
+        type: 'novel',
+        images: [{ page: 1, src: 'https://i.test/cover-art.jpg' }],
+      }),
+      [novelPath + '/chapters/3']: new globalThis.Response(null, {
+        status: 402,
+      }),
     },
   );
+  assert.equal(plugin.metadata.version, '1.1.1');
+  assert.equal(plugin.metadata.defaultContentType, 'mixed');
   const top = await plugin.homepageAction({
     action: popular,
     page: 1,
     filters: { genres: ['Action', 'Romance'] },
   });
   assert.equal(top.items[0].path, path);
+  assert.equal(top.items[0].contentType, undefined);
+  assert.equal(top.items[1].contentType, 'novel');
+  assert.equal(top.items[2].contentType, 'image');
   assert.equal(top.hasNextPage, true);
   assert.equal(requests[0].origin, 'https://api.truyenkira.net');
   assert.equal(requests[0].searchParams.get('genres'), 'Action,Romance');
@@ -305,12 +337,14 @@ test('TruyenKira: single updated feed, filtered comics, volume labels, images, t
   await plugin.search({ query: 'A & B', page: 1 });
   assert.equal(requests.at(-1).searchParams.get('q'), 'A & B');
   const book = await plugin.details({ path });
+  assert.equal(book.contentType, 'image');
   assert.equal(book.layout, 'volume');
   assert.deepEqual(book.genres, ['Manga', 'Action']);
   assert.deepEqual(
     book.chapters.map(ch => ch.number),
     [1, 51, 53],
   );
+  assert.ok(book.chapters.every(ch => ch.contentType === 'image'));
   assert.equal(book.chapters[1].page, 'Chương 51 - 100');
   assert.equal(book.chapters[0].releasedAt, '2026-01-01T00:00:00.000Z');
   const read = index =>
@@ -320,12 +354,183 @@ test('TruyenKira: single updated feed, filtered comics, volume labels, images, t
   assert.match(images.html, /a=1&amp;b=2/);
   assert.ok(images.html.indexOf('Page 1') < images.html.indexOf('Page 2'));
   const text = await read(1);
-  assert.equal(text.contentType, 'novel');
+  assert.equal(text.contentType, 'image');
   assert.match(text.html, /A &amp; B/);
   assert.doesNotMatch(text.html, /<tag>/);
   const checkpoint = await read(2);
   assert.equal(checkpoint.state, 'checkpoint');
+  assert.equal(checkpoint.contentType, 'image');
   assert.equal(checkpoint.noCache, true);
   assert.equal(checkpoint.noPrefetch, true);
   assert.match(checkpoint.message, /login/);
+
+  const novel = await plugin.details({ path: novelPath });
+  assert.equal(novel.contentType, 'novel');
+  assert.ok(novel.chapters.every(ch => ch.contentType === 'novel'));
+  const illustrated = await plugin.chapter({
+    work: novelPath,
+    path: novel.chapters[0].path,
+  });
+  assert.equal(illustrated.contentType, 'novel');
+  assert.match(illustrated.html, /<p>Prose line<\/p>/);
+  assert.match(illustrated.html, /illus\.jpg/);
+  const novelArt = await plugin.chapter({
+    work: novelPath,
+    path: novel.chapters[1].path,
+  });
+  assert.equal(novelArt.contentType, 'novel');
+  assert.match(novelArt.html, /cover-art\.jpg/);
+  const novelCheckpoint = await plugin.chapter({
+    work: novelPath,
+    path: novel.chapters[2].path,
+  });
+  assert.equal(novelCheckpoint.state, 'checkpoint');
+  assert.equal(novelCheckpoint.contentType, 'novel');
+  assert.equal(novelCheckpoint.noCache, true);
+  assert.equal(novelCheckpoint.noPrefetch, true);
+});
+
+test('YuriNeko: contentType tagging, 0-10 rating scaling, and novel/image chapter branches', async () => {
+  const novelId = '11111111-1111-1111-1111-111111111111';
+  const mangaId = '22222222-2222-2222-2222-222222222222';
+  const { plugin } = await fixture(
+    'vietnamese/YuriNeko',
+    'yurineko.vn',
+    [popular, latest],
+    {
+      '/api/v1/mangas': JSON.stringify({
+        data: [
+          { id: novelId, title: 'Story', slug: 'story', type: 'NOVEL' },
+          { id: mangaId, title: 'Comic', slug: 'comic', type: 'MANGA' },
+        ],
+        lastPage: 1,
+      }),
+      '/novel/story': `<img src="https://cdn.yurinekoz.com/covers/${novelId}/cover.jpg">`,
+      '/manga/comic': `<img src="https://cdn.yurinekoz.com/covers/${mangaId}/cover.jpg">`,
+      [`/api/v1/mangas/${novelId}`]: JSON.stringify({
+        id: novelId,
+        title: 'Story',
+        slug: 'story',
+        type: 'NOVEL',
+        averageRating: 8.6,
+        status: 'ONGOING',
+      }),
+      [`/api/v1/mangas/${mangaId}`]: JSON.stringify({
+        id: mangaId,
+        title: 'Comic',
+        slug: 'comic',
+        type: 'MANGA',
+        averageRating: 11,
+        status: 'COMPLETED',
+      }),
+      [`/api/v1/chapters/${novelId}`]: JSON.stringify({
+        data: [
+          { id: 'c1', slug: 'ch-1', title: 'One', order: 1 },
+          { id: 'c2', slug: 'ch-2', title: 'Empty', order: 2 },
+          { id: 'c3', slug: 'ch-3', title: 'Missing Type', order: 3 },
+        ],
+        lastPage: 1,
+      }),
+      [`/api/v1/chapters/${mangaId}`]: JSON.stringify({
+        data: [
+          { id: 'm1', slug: 'ch-1', title: 'Pages', order: 1 },
+          { id: 'm2', slug: 'ch-2', title: 'No Pages', order: 2 },
+        ],
+        lastPage: 1,
+      }),
+      [`/api/v1/volumes/manga/${novelId}`]: JSON.stringify([]),
+      [`/api/v1/volumes/manga/${mangaId}`]: JSON.stringify([]),
+      '/api/v1/chapters/detail/c1': JSON.stringify({
+        id: 'c1',
+        slug: 'ch-1',
+        contentType: 'TEXT',
+        content: '<p>Hello</p><img src="http://cdn.test/a.jpg">',
+      }),
+      '/api/v1/chapters/detail/c2': JSON.stringify({
+        id: 'c2',
+        slug: 'ch-2',
+        contentType: 'TEXT',
+        content: '   ',
+      }),
+      '/api/v1/chapters/detail/c3': JSON.stringify({
+        id: 'c3',
+        slug: 'ch-3',
+        content: null,
+      }),
+      '/api/v1/chapters/detail/m1': JSON.stringify({
+        id: 'm1',
+        slug: 'ch-1',
+        contentType: 'IMAGES',
+      }),
+      '/api/v1/chapters/detail/m2': JSON.stringify({
+        id: 'm2',
+        slug: 'ch-2',
+        contentType: 'IMAGES',
+      }),
+      '/manga/comic/ch-1': '{"url":"/api/img?d=abc&s=def"}',
+      '/manga/comic/ch-2': '<div>no images</div>',
+    },
+  );
+  assert.equal(plugin.metadata.version, '1.1.1');
+  assert.equal(plugin.metadata.defaultContentType, 'mixed');
+
+  const feed = await plugin.homepageAction({ action: popular, page: 1 });
+  assert.equal(feed.items[0].path, '/novel/story');
+  assert.equal(feed.items[0].contentType, 'novel');
+  assert.equal(feed.items[1].path, '/manga/comic');
+  assert.equal(feed.items[1].contentType, 'image');
+
+  const novel = await plugin.details({ path: '/novel/story' });
+  assert.equal(novel.contentType, 'novel');
+  assert.equal(novel.ratingOutOfFive, 4.3);
+  assert.ok(novel.chapters.every(ch => ch.contentType === 'novel'));
+
+  const manga = await plugin.details({ path: '/manga/comic' });
+  assert.equal(manga.contentType, 'image');
+  assert.equal(manga.ratingOutOfFive, undefined);
+  assert.ok(manga.chapters.every(ch => ch.contentType === 'image'));
+
+  const novelReady = await plugin.chapter({
+    work: '/novel/story',
+    path: novel.chapters[0].path,
+  });
+  assert.equal(novelReady.state, 'ready');
+  assert.equal(novelReady.contentType, 'novel');
+  assert.match(novelReady.html, /https:\/\/cdn\.test\/a\.jpg/);
+
+  const novelEmpty = await plugin.chapter({
+    work: '/novel/story',
+    path: novel.chapters[1].path,
+  });
+  assert.equal(novelEmpty.state, 'checkpoint');
+  assert.equal(novelEmpty.contentType, 'novel');
+  assert.equal(novelEmpty.noCache, true);
+  assert.equal(novelEmpty.noPrefetch, true);
+
+  const novelFallback = await plugin.chapter({
+    work: '/novel/story',
+    path: novel.chapters[2].path,
+  });
+  assert.equal(novelFallback.state, 'checkpoint');
+  assert.equal(novelFallback.contentType, 'novel');
+
+  const mangaReady = await plugin.chapter({
+    work: '/manga/comic',
+    path: manga.chapters[0].path,
+  });
+  assert.equal(mangaReady.state, 'ready');
+  assert.equal(mangaReady.contentType, 'image');
+  assert.match(
+    mangaReady.html,
+    /data-yurineko-src="\/api\/img\?d=abc&amp;s=def"/,
+  );
+
+  const mangaEmpty = await plugin.chapter({
+    work: '/manga/comic',
+    path: manga.chapters[1].path,
+  });
+  assert.equal(mangaEmpty.state, 'checkpoint');
+  assert.equal(mangaEmpty.contentType, 'image');
+  assert.equal(mangaEmpty.noCache, true);
+  assert.equal(mangaEmpty.noPrefetch, true);
 });

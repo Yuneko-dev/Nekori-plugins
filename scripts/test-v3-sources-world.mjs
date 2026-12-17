@@ -275,3 +275,72 @@ test('OneDrive: clearing the session does not contact Graph or request a new log
   );
   assert.equal(requests.length, 0);
 });
+
+test('Ciweimao, Faloo, Fanqie: illustrated and checkpoint chapters stay ContentType.Novel', async () => {
+  const ciweimao = (
+    await fixture('chinese/Ciweimao', 'ciweimao.com', both, {
+      '/chapter/1':
+        '<div id="J_BookRead"><p class="chapter">Line</p><img src="https://img.test/a.jpg"></div>',
+    })
+  ).plugin;
+  const cwCh = await ciweimao.chapter({
+    work: '/book/1',
+    path: '/chapter/1',
+  });
+  assert.equal(cwCh.contentType, 'novel');
+  assert.match(cwCh.html, /https:\/\/img\.test\/a\.jpg/);
+
+  const faloo = (
+    await fixture('chinese/Faloo', 'faloo.com', both, {
+      '/123_1.html':
+        '<div class="noveContent"><p>Prose</p><img src="https://img.test/b.jpg"></div>',
+      '/123_2.html':
+        '<div class="noveContent"><img src="https://img.test/b.jpg"><div class="c_c1">VIP</div></div>',
+    })
+  ).plugin;
+  assert.equal(
+    (await faloo.chapter({ work: '/123.html', path: '/123_1.html' }))
+      .contentType,
+    'novel',
+  );
+  const falooCp = await faloo.chapter({
+    work: '/123.html',
+    path: '/123_2.html',
+  });
+  assert.equal(falooCp.state, 'checkpoint');
+  assert.equal(falooCp.contentType, 'novel');
+
+  const fanqie = (
+    await fixture('chinese/Fanqie', 'fanqienovel.com', both, {
+      '/reader/10': `<script>window.__INITIAL_STATE__=${JSON.stringify({
+        reader: {
+          chapterData: {
+            bookId: '123',
+            content: '<p>Prose</p><img src="https://img.test/c.jpg">',
+          },
+        },
+      })};</script>`,
+      '/reader/11': `<script>window.__INITIAL_STATE__=${JSON.stringify({
+        reader: {
+          chapterData: {
+            bookId: '123',
+            isChapterLock: true,
+            content: '<img src="https://img.test/c.jpg">',
+          },
+        },
+      })};</script>`,
+    })
+  ).plugin;
+  await fanqie.settingSet({ storageKey: 'fanqieProxyUrl', value: '' });
+  assert.equal(
+    (await fanqie.chapter({ work: '/page/123', path: '/reader/10' }))
+      .contentType,
+    'novel',
+  );
+  const fqCp = await fanqie.chapter({
+    work: '/page/123',
+    path: '/reader/11',
+  });
+  assert.equal(fqCp.state, 'checkpoint');
+  assert.equal(fqCp.contentType, 'novel');
+});

@@ -99,10 +99,12 @@ async function apiJson<T>(ctx: Context, path: string): Promise<T> {
 }
 
 function toNovelItem(manga: MangaDto): Work {
+  const isNovel = manga.type === 'NOVEL';
   return {
     title: manga.title,
-    path: `/${manga.type === 'NOVEL' ? 'novel' : 'manga'}/${manga.slug}`,
+    path: `/${isNovel ? 'novel' : 'manga'}/${manga.slug}`,
     cover: coverUrl(manga.thumbnailUrl),
+    contentType: isNovel ? ContentType.Novel : ContentType.Image,
   };
 }
 async function list(ctx: Context, page: number, query: string, values: Values) {
@@ -181,7 +183,7 @@ export default definePlugin(
     id: 'yurineko.vn',
     name: 'YuriNeko',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png', customCSS: 'style.css', customJS: 'custom.js' },
     defaultContentType: ContentType.Mixed,
     contentWarning: ContentWarning.Mixed,
@@ -223,6 +225,12 @@ export default definePlugin(
         volumeNames.set(volume.id, label);
       }
 
+      const workContentType = (
+        details.type ? details.type === 'NOVEL' : type === 'novel'
+      )
+        ? ContentType.Novel
+        : ContentType.Image;
+
       const chapters: Chapter[] = [...chaptersRaw]
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         .map(chapter => {
@@ -237,6 +245,7 @@ export default definePlugin(
           return {
             title: name.trim(),
             path: `${novelPath.startsWith('/') ? '' : '/'}${novelPath}/${chapter.slug}@${chapter.id}`,
+            contentType: workContentType,
             releasedAt: Number.isFinite(released)
               ? new Date(released).toISOString()
               : undefined,
@@ -250,6 +259,7 @@ export default definePlugin(
         path: novelPath.startsWith('/') ? novelPath : `/${novelPath}`,
         title: details.title,
         cover: coverUrl(details.thumbnailUrl),
+        contentType: workContentType,
         layout: chapters.some(ch => ch.page)
           ? ChapterLayout.Volume
           : ChapterLayout.Flat,
@@ -262,8 +272,8 @@ export default definePlugin(
         ratingOutOfFive:
           typeof details.averageRating === 'number' &&
           details.averageRating > 0 &&
-          details.averageRating <= 5
-            ? details.averageRating
+          details.averageRating <= 10
+            ? details.averageRating / 2
             : undefined,
         chapters,
       };
@@ -278,10 +288,23 @@ export default definePlugin(
         `/chapters/detail/${chapterId}`,
       );
 
-      if (detail.contentType === 'TEXT' && detail.content) {
-        const html = detail.content
+      if (
+        detail.contentType === 'TEXT' ||
+        (!detail.contentType && /^\/?novel\//.test(pagePath))
+      ) {
+        const html = (detail.content || '')
           .replace(/(<img\b[^>]*\bsrc\s*=\s*["'])http:\/\//gi, '$1https://')
           .trim();
+        if (!html) {
+          return {
+            html: `<div class="yurineko-novel"><p>Không tìm thấy nội dung chương. Mở trang trong WebView để xem.</p></div>`,
+            state: ChapterState.Checkpoint,
+            contentType: ContentType.Novel,
+            message: 'Không tìm thấy nội dung chương.',
+            noCache: true,
+            noPrefetch: true,
+          };
+        }
         return {
           html: `<div class="yurineko-novel">\n${html}\n</div>`,
           state: ChapterState.Ready,

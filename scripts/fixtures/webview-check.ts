@@ -307,17 +307,15 @@ async function check() {
     text: 'same',
     origin: site,
   });
-  await assert.rejects(
-    allowedChapter('cross-load'),
-    /WEBVIEW_NAVIGATION_BLOCKED/,
-  );
-  await assert.rejects(
-    allowedChapter('cross-html'),
-    /WEBVIEW_NAVIGATION_BLOCKED/,
-  );
+  const isBlockedNavigationError = (err: unknown): boolean =>
+    err instanceof Error &&
+    ((err as { code?: unknown }).code === 'WEBVIEW_NAVIGATION_BLOCKED' ||
+      /WEBVIEW_NAVIGATION_BLOCKED/.test(err.message));
+  await assert.rejects(allowedChapter('cross-load'), isBlockedNavigationError);
+  await assert.rejects(allowedChapter('cross-html'), isBlockedNavigationError);
   await assert.rejects(
     allowedChapter('cross-redirect'),
-    /WEBVIEW_NAVIGATION_BLOCKED/,
+    isBlockedNavigationError,
   );
   assert.deepEqual(await allowedChapter('settled-external-click'), {
     origin: site,

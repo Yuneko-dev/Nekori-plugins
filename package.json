@@ -5,7 +5,7 @@
   "main": "index.js",
   "type": "module",
   "nekoriRevisions": {
-    "api": "08f56ccafa496b549fdd5f7d6de8c8ac7d0ff68f",
+    "api": "7106be1f22b300a6c0bcf6a2ff639d4626aaf11f",
     "reader": "80d6b69bdf02813d5b6e576f3c34f887e183ba50"
   },
   "scripts": {

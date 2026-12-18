@@ -1,19 +1,17 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentWarning,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
   WorkStatus,
@@ -106,7 +104,7 @@ export default definePlugin(
     id: 'truyenfullmoi.net',
     name: 'Truyện Full Mới (Truyện Hay TQ)',
     assets: { icon: 'icon.png' },
-    version: '1.2.1',
+    version: '1.2.2',
     baseUrl: 'https://truyenhaytq.com',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [

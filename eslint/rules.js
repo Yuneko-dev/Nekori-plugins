@@ -17,11 +17,8 @@ const NEKORI_IMPORTS = [
   '@nekori/webview',
 ];
 
-// Temporarily retained with warnings while existing V3 plugins migrate away.
-const DEPRECATED_IMPORTS = {
-  '@libs/pluginError':
-    '@libs/pluginError is a legacy LNReader import path pending migration to @nekori/*.',
-};
+// Reserved for future temporary deprecations while migrating V3 plugins.
+const DEPRECATED_IMPORTS = {};
 
 const ALLOWED_IMPORTS = new Set([
   ...NPM_IMPORTS,

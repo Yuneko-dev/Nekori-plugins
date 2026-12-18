@@ -1,19 +1,17 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentWarning,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Work,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -78,7 +76,7 @@ export default definePlugin(
     name: 'Truyện C',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyenc.com',
-    version: '1.1.1',
+    version: '1.1.2',
     contentWarning: ContentWarning.Mixed,
     imageRequestInit: { headers: { Referer: 'https://truyenc.com/' } },
     renderHomepage: () => [{ type: HomepageType.Popular }],

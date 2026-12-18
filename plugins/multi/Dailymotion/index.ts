@@ -1,20 +1,18 @@
 import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   ChapterLayout,
   type ChapterResult,
   ChapterState,
+  checkResponse,
   ContentType,
   type Context,
+  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
   type Page,
+  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -223,7 +221,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'dailymotion.com',
     name: 'Dailymotion',
-    version: '1.2.1',
+    version: '1.2.2',
     baseUrl: 'https://www.dailymotion.com',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

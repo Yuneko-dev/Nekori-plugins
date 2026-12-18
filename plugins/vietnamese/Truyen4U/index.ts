@@ -1,19 +1,17 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentWarning,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
   WorkStatus,
@@ -92,7 +90,7 @@ export default definePlugin(
     name: 'Truyen4U',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyen4u.com',
-    version: '1.2.1',
+    version: '1.2.2',
     contentWarning: ContentWarning.Mixed,
     imageRequestInit: { headers: { Referer: 'https://truyen4u.com/' } },
     renderHomepage: () => [

@@ -1,18 +1,16 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Work,
 } from '@nekori/api/plugin';
 import { load } from 'cheerio';
@@ -96,7 +94,7 @@ export default definePlugin(
     name: 'LMVN',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://lmvn.com/truyen',
-    version: '1.2.1',
+    version: '1.2.2',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

@@ -1,18 +1,16 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
   WorkStatus,
@@ -116,7 +114,7 @@ export default definePlugin(
     name: 'Storya',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://storya.click',
-    version: '1.2.1',
+    version: '1.2.2',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

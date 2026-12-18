@@ -1,15 +1,16 @@
-import { createPluginError, PluginError } from '@libs/pluginError';
 import {
   ChapterLayout,
   type ChapterResult,
   ChapterState,
   ContentType,
   type Context,
+  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -308,7 +309,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'youtube.com',
     name: 'YouTube',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: 'https://www.youtube.com',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

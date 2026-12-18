@@ -1,19 +1,17 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentWarning,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
   WorkStatus,
@@ -198,7 +196,7 @@ export default definePlugin(
     name: 'ViVu Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://vivutruyen.com',
-    version: '1.2.1',
+    version: '1.2.2',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
       { type: HomepageType.Popular },

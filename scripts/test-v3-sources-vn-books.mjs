@@ -154,7 +154,7 @@ test('Luvevaland: novel-only search, designer, calendar date, locked and waiting
       '/chapter/1': '<div id="chapter-content"><p>Text</p></div>',
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.1');
+  assert.equal(plugin.metadata.version, '1.1.2');
   const page = await plugin.homepageAction({ action: popular, page: 2 });
   assert.equal(page.items[0].path, path);
   assert.equal(requests[0].searchParams.get('page'), '2');
@@ -224,7 +224,7 @@ test('SotTruyen: filter, sort, page totals, opaque slugs, encoded text, auth-req
       }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.2.1');
+  assert.equal(plugin.metadata.version, '1.2.2');
   assert.deepEqual(
     (await plugin.filters()).definitions.map(x => x.key),
     ['genre', 'status'],
@@ -305,7 +305,7 @@ test('MeTruyenHot: independent listings, category override, AJAX POST, origin fi
         '<div class="chapter-c"><p>Story</p><script>Ignore</script><iframe></iframe></div>',
     },
   );
-  assert.equal(plugin.metadata.version, '1.2.1');
+  assert.equal(plugin.metadata.version, '1.2.2');
   for (const action of [popular, latest]) {
     const page = await plugin.homepageAction({ action, page: 1 });
     assert.deepEqual(

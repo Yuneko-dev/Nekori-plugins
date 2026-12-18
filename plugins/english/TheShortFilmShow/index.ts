@@ -1,19 +1,17 @@
 import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   ChapterLayout,
   type ChapterResult,
   ChapterState,
+  checkResponse,
   ContentType,
   type Context,
+  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -214,7 +212,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'theshortfilmshow.com',
     name: 'The Short Film Show',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

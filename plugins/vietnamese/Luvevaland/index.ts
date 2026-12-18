@@ -1,17 +1,15 @@
 import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   type Chapter,
   ChapterLayout,
   ChapterState,
+  checkResponse,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   isReleasedAt,
   NekoriEvents,
+  PluginError,
   type Work,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -39,7 +37,7 @@ export default definePlugin(
     name: 'Luvevaland',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://luvevalandn1.co',
-    version: '1.1.1',
+    version: '1.1.2',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     async search({ ctx, page, query }) {
       const items: Work[] = [];

@@ -298,7 +298,7 @@ test('TruyenCV: direct cold page, reverse WordPress pages and chapter order, tax
       '/wp-json/initmanga/v1/chapter/102': JSON.stringify({ content: '' }),
     },
   );
-  assert.equal(plugin.metadata.version, '1.1.1');
+  assert.equal(plugin.metadata.version, '1.1.2');
   const cold = await plugin.getChapterPage({ path, page: 2 });
   assert.equal(requests[0].searchParams.get('_fields'), 'id');
   assert.deepEqual(

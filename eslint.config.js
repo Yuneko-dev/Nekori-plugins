@@ -291,6 +291,11 @@ export default tseslint.config(
                 'Legacy @libs/isAbsoluteUrl is not allowed. Check URLs locally instead.',
             },
             {
+              group: ['@libs/pluginError*'],
+              message:
+                'Legacy @libs/pluginError is not allowed in Nekori V3 plugins. Import PluginError helpers from @nekori/api/plugin instead.',
+            },
+            {
               group: ['@/lib/pluginError*'],
               message:
                 'Do not import app internals (@/lib/pluginError) in plugins.',
@@ -299,6 +304,23 @@ export default tseslint.config(
               group: ['@libs/webview*'],
               message:
                 '@libs/webview is reserved for the host, not plugins. Use @nekori/webview instead.',
+            },
+            {
+              group: [
+                '@libs/*',
+                '!@libs/fetch*',
+                '!@libs/storage*',
+                '!@libs/novelStatus*',
+                '!@libs/filterInputs*',
+                '!@libs/defaultCover*',
+                '!@libs/aes*',
+                '!@libs/utils*',
+                '!@libs/isAbsoluteUrl*',
+                '!@libs/pluginError*',
+                '!@libs/webview*',
+              ],
+              message:
+                'Legacy @libs/* imports are not allowed in Nekori V3 plugins. Use @nekori/* modules or approved host npm packages instead.',
             },
           ],
         },

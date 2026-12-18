@@ -1,19 +1,17 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentType,
   type Context,
+  createPluginError,
   definePlugin,
   type FilterNode,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -194,7 +192,7 @@ export default definePlugin(
     id: 'toomva.com',
     name: 'Toomva',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,
     renderHomepage: () => [

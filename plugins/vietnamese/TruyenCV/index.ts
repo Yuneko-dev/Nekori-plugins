@@ -1,16 +1,14 @@
 import {
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   ChapterLayout,
   ChapterState,
+  checkResponse,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -107,7 +105,7 @@ export default definePlugin(
     name: 'TruyenCV',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyencv.io',
-    version: '1.1.1',
+    version: '1.1.2',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [
       {

@@ -12,10 +12,7 @@ const require = createRequire(import.meta.url);
 const { Response } = globalThis;
 const host = await build({
   stdin: {
-    contents: `export * as pluginError from './src/libs/pluginError';
-      export * as utils from './src/libs/utils';
-      export * as urls from './src/libs/isAbsoluteUrl';
-      export * as nekoriUtils from './src/nekori/utils';`,
+    contents: `export * as nekoriUtils from './src/nekori/utils';`,
     resolveDir: process.cwd(),
   },
   format: 'cjs',
@@ -35,9 +32,6 @@ Function(
 const modules = {
   cheerio: require('cheerio'),
   'node-html-markdown': require('node-html-markdown'),
-  '@libs/pluginError': mod.exports.pluginError,
-  '@libs/isAbsoluteUrl': mod.exports.urls,
-  '@libs/utils': mod.exports.utils,
   '@nekori/utils': mod.exports.nekoriUtils,
 };
 export const popular = { type: 'popular' };

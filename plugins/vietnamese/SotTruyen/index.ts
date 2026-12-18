@@ -1,17 +1,15 @@
 import {
   assertNoChallenge,
-  checkResponse,
-  createPluginError,
-  PluginError,
-} from '@libs/pluginError';
-import {
   ChapterLayout,
   ChapterState,
+  checkResponse,
   type Context,
+  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
+  PluginError,
   type Values,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -113,7 +111,7 @@ export default definePlugin(
     name: 'Sọt Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://sottruyen.com',
-    version: '1.2.1',
+    version: '1.2.2',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

@@ -1,54 +1,39 @@
 import path from 'node:path';
 
-const LNREADER_IMPORTS = [
-  // External
-  'htmlparser2',
+// Host-provided npm packages available in both Android NekoriAPI and Electron dev host.
+const NPM_IMPORTS = [
   'cheerio',
   'dayjs',
-  'urlencode',
-
-  // Internal
-  '@libs/novelStatus',
-  '@libs/fetch',
-  '@libs/isAbsoluteUrl',
-  '@libs/filterInputs',
-  '@libs/pluginError',
-  '@libs/aes',
-  '@libs/utils',
-  '@libs/storage',
-
-  // Types
-  '@/types/plugin',
-];
-
-const NEKORI_IMPORTS = [
-  '@nekori/webview',
-  '@nekori/cookie',
-  '@nekori/plugin',
-  '@nekori/pluginMetadata',
-  '@nekori/utils',
-  '@nekori/api/plugin',
-
+  'htmlparser2',
   'node-html-markdown',
+  'urlencode',
 ];
 
-const DEPRECATED_IMPORTS = ['@nekori/aes'];
+// Official Nekori V3 SDK and runtime modules.
+const NEKORI_IMPORTS = [
+  '@nekori/api/plugin',
+  '@nekori/cookie',
+  '@nekori/utils',
+  '@nekori/webview',
+];
+
+// Temporarily retained with warnings while existing V3 plugins migrate away.
+const DEPRECATED_IMPORTS = {
+  '@nekori/aes':
+    '@nekori/aes is deprecated. Use NodeCrypto from @nekori/utils instead.',
+  '@libs/utils':
+    '@libs/utils is a legacy LNReader import. Use Buffer from @nekori/utils or TextEncoder/TextDecoder instead.',
+  '@libs/isAbsoluteUrl':
+    '@libs/isAbsoluteUrl is a legacy LNReader import. Check URLs locally instead.',
+  '@libs/pluginError':
+    '@libs/pluginError is a legacy LNReader import path pending migration to @nekori/*.',
+};
 
 const ALLOWED_IMPORTS = new Set([
-  ...LNREADER_IMPORTS,
+  ...NPM_IMPORTS,
   ...NEKORI_IMPORTS,
-  ...DEPRECATED_IMPORTS,
+  ...Object.keys(DEPRECATED_IMPORTS),
 ]);
-
-const DEPRECATED_IMPORT_SET = new Set(DEPRECATED_IMPORTS);
-
-function matchesImport(source, dependency) {
-  return source === dependency || source.startsWith(`${dependency}/`);
-}
-
-function isNekoriImport(source) {
-  return NEKORI_IMPORTS.some(dep => matchesImport(source, dep));
-}
 
 function getSource(node) {
   const source = node.source?.value;
@@ -71,7 +56,7 @@ export default {
         schema: [],
         messages: {
           restricted:
-            'Importing external modules is restricted here. Use only the approved dependencies.',
+            'Importing "{{source}}" is not allowed in Nekori plugins. Use @nekori/* modules or approved host npm packages only.',
           outsidePlugin:
             'Relative imports must stay within the current plugin directory.',
         },
@@ -120,6 +105,7 @@ export default {
           context.report({
             node: node.source,
             messageId: 'restricted',
+            data: { source },
           });
         }
 
@@ -132,19 +118,20 @@ export default {
         type: 'problem',
         schema: [],
         messages: {
-          deprecated:
-            'This import is deprecated and should not be used in new plugins.',
+          deprecated: '{{reason}}',
         },
       },
 
       create(context) {
         function check(node) {
           const source = getSource(node);
+          const reason = source ? DEPRECATED_IMPORTS[source] : undefined;
 
-          if (source && DEPRECATED_IMPORT_SET.has(source)) {
+          if (reason) {
             context.report({
               node: node.source,
               messageId: 'deprecated',
+              data: { reason },
             });
           }
         }

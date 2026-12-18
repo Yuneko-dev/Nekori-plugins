@@ -153,7 +153,8 @@ export default tseslint.config(
     ],
   },
   {
-    files: ['plugins/*/*/*.ts', 'plugins/multisrc/*/template.ts'],
+    files: ['plugins/*/*/**/*.ts', 'plugins/multisrc/*/template.ts'],
+    ignores: ['plugins/*/*/webview/**'],
     plugins: {
       custom: customRules,
       'simple-import-sort': simpleImportSort,
@@ -168,24 +169,8 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-definitions': ['error', 'type'],
       'no-case-declarations': 'warn',
       'no-undef': 'error',
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['@/lib/fetch*'],
-              message: 'Use @libs/fetch instead of @/lib/fetch',
-            },
-            {
-              group: ['@/lib/pluginError*'],
-              message: 'Use @libs/pluginError instead of @/lib/pluginError',
-            },
-          ],
-        },
-      ],
       'custom/approved-imports': 'error',
       'custom/deprecated-imports': 'warn',
-      'custom/no-lnreader-incompatible-imports': 'warn',
     },
     languageOptions: {
       ecmaVersion: 2020,
@@ -195,7 +180,7 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{ts,tsx,mts,cts,js}'],
-    ignores: ['plugins/*/*/*.ts', 'plugins/multisrc/*/template.ts'],
+    ignores: ['plugins/*/*/**/*.ts', 'plugins/multisrc/*/template.ts'],
     plugins: {
       'simple-import-sort': simpleImportSort,
     },
@@ -215,15 +200,39 @@ export default tseslint.config(
           patterns: [
             {
               group: ['@/lib/fetch*'],
-              message: 'Use @libs/fetch instead of @/lib/fetch',
+              message:
+                'Do not import @/lib/fetch directly; plugins must use ctx.fetch.',
             },
             {
               group: ['@/lib/pluginError*'],
-              message: 'Use @libs/pluginError instead of @/lib/pluginError',
+              message: 'Do not import @/lib/pluginError directly.',
             },
           ],
         },
       ],
+    },
+    languageOptions: {
+      globals: {
+        ...globals.serviceworker,
+        ...globals.browser,
+      },
+    },
+  },
+  {
+    files: ['plugins/*/*/webview/**/*.ts'],
+    plugins: {
+      'simple-import-sort': simpleImportSort,
+    },
+    rules: {
+      'simple-import-sort/imports': 'error',
+      'simple-import-sort/exports': 'error',
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': 'warn',
+      '@typescript-eslint/no-namespace': 'off',
+      '@typescript-eslint/consistent-type-definitions': ['error', 'type'],
+      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/ban-ts-comment': 'off',
+      'no-undef': 'error',
     },
     languageOptions: {
       globals: {
@@ -240,16 +249,41 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['@/lib/fetch*'],
-              message: 'Use @libs/fetch instead of @/lib/fetch',
+              group: ['@/lib/fetch*', '@libs/fetch*'],
+              message:
+                'Legacy fetch helpers are not allowed in Nekori V3 plugins. Use ctx.fetch instead.',
+            },
+            {
+              group: ['@libs/storage*'],
+              message:
+                'Legacy @libs/storage is not allowed in Nekori V3 plugins. Use ctx.storage instead.',
+            },
+            {
+              group: [
+                '@libs/novelStatus*',
+                '@libs/filterInputs*',
+                '@libs/defaultCover*',
+                '@/types/plugin*',
+                '@nekori/plugin',
+                '@nekori/pluginMetadata*',
+              ],
+              message:
+                'Legacy LNReader/v1-v2 imports are not allowed. Use @nekori/api/plugin instead.',
+            },
+            {
+              group: ['@libs/aes*'],
+              message:
+                'Legacy @libs/aes is not allowed. Use NodeCrypto from @nekori/utils instead.',
             },
             {
               group: ['@/lib/pluginError*'],
-              message: 'Use @libs/pluginError instead of @/lib/pluginError',
+              message:
+                'Do not import app internals (@/lib/pluginError) in plugins.',
             },
             {
               group: ['@libs/webview*'],
-              message: '@libs/webview is reserved for the host, not plugins.',
+              message:
+                '@libs/webview is reserved for the host, not plugins. Use @nekori/webview instead.',
             },
           ],
         },

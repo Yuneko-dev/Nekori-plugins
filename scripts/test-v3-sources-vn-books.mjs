@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import { URLSearchParams } from 'node:url';
 
@@ -334,5 +335,223 @@ test('MeTruyenHot: independent listings, category override, AJAX POST, origin fi
   assert.equal(
     (await plugin.chapter({ work: path, path: chapters[0].path })).html,
     '<p>Story</p>',
+  );
+});
+
+test('MeTruyenCV, MotTruyen, TomatoMTL: AES-CBC and AES-ECB roundtrips decrypt chapters cleanly', async () => {
+  const mtcKey = Buffer.from('aa4uCch7CR8KiBdQ', 'utf8');
+  const { plugin: mtc } = await fixture(
+    'vietnamese/MeTruyenCV',
+    'metruyencv',
+    [popular],
+    {
+      '/api/chapters/10': (url, init) => {
+        const sig = init.headers['X-Signature'];
+        const sigDec = crypto.createDecipheriv('aes-128-cbc', mtcKey, mtcKey);
+        const sigPayload = JSON.parse(
+          Buffer.concat([
+            sigDec.update(Buffer.from(sig, 'base64')),
+            sigDec.final(),
+          ]).toString('utf8'),
+        );
+        assert.equal(sigPayload.path, '/api/chapters/10');
+        const hash = url.searchParams.get('hash');
+        const seed = Buffer.from(hash + hash, 'binary')
+          .toString('base64')
+          .slice(0, 16);
+        const aesKey = Buffer.from(
+          crypto.createHash('sha1').update(seed).digest('hex').slice(0, 16),
+          'utf8',
+        );
+        const enc = crypto.createCipheriv('aes-128-cbc', aesKey, aesKey);
+        const content = Buffer.concat([
+          enc.update('Line 1\nLine 2', 'utf8'),
+          enc.final(),
+        ]).toString('base64');
+        return JSON.stringify({ success: true, data: { content } });
+      },
+    },
+  );
+  const mtcChapter = await mtc.chapter({ work: '1', path: '10' });
+  assert.equal(mtcChapter.html, '<p>Line 1</p><br><p>Line 2</p>');
+
+  const motKey = Buffer.from('7BdHgqdizVWKwzCHBcXluUtorL09lrnk', 'utf8');
+  const motEnc = crypto.createCipheriv('aes-256-ecb', motKey, Buffer.alloc(0));
+  const motCiphertext = Buffer.concat([
+    motEnc.update(JSON.stringify({ content: '<p>Hello ECB</p>' }), 'utf8'),
+    motEnc.final(),
+  ]).toString('base64');
+  const { plugin: mot } = await fixture(
+    'vietnamese/MotTruyen',
+    'mottruyen.com.vn',
+    [popular],
+    {
+      '/api/v1/story/1/chapter/2/encryption': JSON.stringify({
+        data: motCiphertext,
+      }),
+    },
+  );
+  const motChapter = await mot.chapter({ work: '1', path: '1/2' });
+  assert.equal(motChapter.html, '<p>Hello ECB</p>');
+
+  const tomatoKey = Buffer.from('0123456789abcdef', 'utf8');
+  const tomatoIv = Buffer.from('fedcba9876543210', 'utf8');
+  const tomatoEnc = crypto.createCipheriv('aes-128-cbc', tomatoKey, tomatoIv);
+  const tomatoBody = Buffer.concat([
+    tomatoEnc.update('First paragraph\nSecond paragraph', 'utf8'),
+    tomatoEnc.final(),
+  ]).toString('base64');
+  const { plugin: tomato } = await fixture(
+    'vietnamese/TomatoMTL',
+    'tomatomtl',
+    [popular, latest],
+    {
+      '/book/1/2':
+        `<h1 id="chapter_title">Ch 2</h1><script>` +
+        `var unlock_code = "${tomatoKey.toString('base64')}";` +
+        `var encryptedData = ${JSON.stringify({ iv: tomatoIv.toString('base64'), enc: tomatoBody })};` +
+        `</script>`,
+    },
+  );
+  const tomatoChapter = await tomato.chapter({
+    work: '/book/1',
+    path: '/book/1/2',
+  });
+  assert.equal(
+    tomatoChapter.html,
+    '<h2>Ch 2</h2>\n<p>First paragraph</p>\n<p>Second paragraph</p>',
+  );
+});
+
+test('MoetruyenNovel: AES-256-GCM chapter and image decryptor roundtrip', async () => {
+  const storageKey = 'novels/1/ch1.bin';
+  const rawKey = Buffer.alloc(32, 7);
+  const wrapKey = (keyBuf, grant, normKey) => {
+    const wrapped = Buffer.from(keyBuf);
+    const context = [
+      'IMGX-GRANT-WRAP-v1',
+      grant.version,
+      grant.algorithm,
+      grant.imageId,
+      grant.issuedAt,
+      grant.expiresAt,
+      grant.nonce,
+      grant.keyNonce,
+      grant.signature,
+      normKey,
+    ].join('.');
+    let state = 2166136261;
+    for (const byte of Buffer.from(context, 'utf8')) {
+      state = Math.imul(state ^ byte, 16777619) >>> 0;
+    }
+    state ||= 2654435769;
+    for (let i = 0; i < 32; i += 4) {
+      state = (state + i + 2654435769) >>> 0;
+      state ^= (state << 13) >>> 0;
+      state ^= state >>> 17;
+      state ^= (state << 5) >>> 0;
+      state >>>= 0;
+      wrapped[i] ^= state & 0xff;
+      wrapped[i + 1] ^= (state >>> 8) & 0xff;
+      wrapped[i + 2] ^= (state >>> 16) & 0xff;
+      wrapped[i + 3] ^= (state >>> 24) & 0xff;
+    }
+    return wrapped.toString('base64url');
+  };
+  const baseGrant = {
+    algorithm: 'aes-256-gcm',
+    version: 1,
+    imageId: 'img1',
+    issuedAt: 1,
+    expiresAt: 2,
+    nonce: 'n1',
+    keyNonce: 'kn1',
+    signature: 'sig1',
+  };
+  const chGrantObj = {
+    ...baseGrant,
+    wrappedContentKey: wrapKey(rawKey, baseGrant, storageKey),
+  };
+  const chNonce = Buffer.alloc(12, 3);
+  const chCipher = crypto.createCipheriv('aes-256-gcm', rawKey, chNonce);
+  chCipher.setAAD(Buffer.from(`BFANG-NOVEL-v1.${storageKey}`, 'utf8'));
+  const chPlain = JSON.stringify({
+    version: 1,
+    blocks: [
+      { type: 'paragraph', text: 'Hello GCM' },
+      { type: 'image', assetId: 1 },
+    ],
+  });
+  const chBody = Buffer.concat([
+    chCipher.update(chPlain, 'utf8'),
+    chCipher.final(),
+  ]);
+  const chPayload = Buffer.concat([
+    Buffer.from([0x4e, 0x4f, 0x56, 0x4c, 1]),
+    chNonce,
+    chBody,
+    chCipher.getAuthTag(),
+  ]);
+
+  const imgKey = 'assets/1.webp';
+  const imgGrantObj = {
+    ...baseGrant,
+    wrappedContentKey: wrapKey(rawKey, baseGrant, imgKey),
+  };
+  const imgNonce = Buffer.alloc(12, 4);
+  const imgCipher = crypto.createCipheriv('aes-256-gcm', rawKey, imgNonce);
+  imgCipher.setAAD(Buffer.from(`IMGX-v3.img1.${imgKey}.10.20`, 'utf8'));
+  const imgBytes = Buffer.from('WEBP_DATA', 'utf8');
+  const imgBody = Buffer.concat([
+    imgCipher.update(imgBytes),
+    imgCipher.final(),
+  ]);
+  const dims = Buffer.alloc(8);
+  dims.writeUInt32BE(10, 0);
+  dims.writeUInt32BE(20, 4);
+  const imgPayload = Buffer.concat([
+    Buffer.from([0x49, 0x4d, 0x47, 0x58, 3]),
+    dims,
+    imgNonce,
+    imgBody,
+    imgCipher.getAuthTag(),
+  ]);
+
+  const config = {
+    contentUrl: '/content/1.bin',
+    storageKey,
+    grant: Buffer.from(JSON.stringify(chGrantObj), 'utf8').toString(
+      'base64url',
+    ),
+    assetBaseUrl: '/assets/',
+    assetCacheToken: 't1',
+    assets: [
+      {
+        id: 1,
+        storageKey: imgKey,
+        grant: Buffer.from(JSON.stringify(imgGrantObj), 'utf8').toString(
+          'base64url',
+        ),
+      },
+    ],
+  };
+  const { plugin } = await fixture(
+    'vietnamese/MoetruyenNovel',
+    'moetruyen.novel',
+    [popular, latest],
+    {
+      '/novel/1/ch-1': `<script id="novel-reader-config">${JSON.stringify(config)}</script>`,
+      '/content/1.bin': () => new globalThis.Response(chPayload),
+      '/assets/1.bin': () => new globalThis.Response(imgPayload),
+    },
+  );
+  const chapter = await plugin.chapter({
+    work: '/novel/1',
+    path: '/novel/1/ch-1',
+  });
+  assert.match(chapter.html, /<p>Hello GCM<\/p>/);
+  assert.match(
+    chapter.html,
+    new RegExp(`data:image/webp;base64,${imgBytes.toString('base64')}`),
   );
 });

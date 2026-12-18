@@ -1,5 +1,3 @@
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
-import { cbc } from '@nekori/aes';
 import {
   type Chapter,
   ChapterLayout,
@@ -14,7 +12,7 @@ import {
   type Work,
   WorkStatus,
 } from '@nekori/api/plugin';
-import { Buffer, encodeHtmlEntities } from '@nekori/utils';
+import { Buffer, encodeHtmlEntities, NodeCrypto } from '@nekori/utils';
 import { load as parseHTML } from 'cheerio';
 const SITE = 'https://tomatomtl.com';
 const CHAPTERS_PER_VOLUME = 50;
@@ -52,6 +50,18 @@ type EncryptedPayload = {
   iv: string;
   enc: string;
 };
+
+function isUrlAbsolute(url: string): boolean {
+  if (url) {
+    if (url.indexOf('//') === 0) return true;
+    if (url.indexOf('://') === -1) return false;
+    if (url.indexOf('.') === -1) return false;
+    if (url.indexOf('/') === -1) return false;
+    if (url.indexOf(':') > url.indexOf('/')) return false;
+    if (url.indexOf('://') < url.indexOf('.')) return true;
+  }
+  return false;
+}
 
 function normalizeCoverUrl(ctx: Context, url: unknown): string {
   if (typeof url !== 'string' || !url) return '';
@@ -151,11 +161,13 @@ async function warmUpSession(ctx: Context): Promise<void> {
 
 // ─── AES-128-CBC decryption matching the site's chapter_decrypt() ─────
 function decryptPayload(unlockCode: string, payload: EncryptedPayload): string {
-  const keyBytes = base64ToBytes(unlockCode).subarray(0, 16);
-  const ivBytes = base64ToBytes(payload.iv);
-  const encBytes = base64ToBytes(payload.enc);
-  const decrypted = cbc(keyBytes, ivBytes).decrypt(encBytes);
-  return new TextDecoder('utf-8').decode(decrypted);
+  const key = Buffer.from(unlockCode, 'base64').subarray(0, 16);
+  const iv = Buffer.from(payload.iv, 'base64');
+  const enc = Buffer.from(payload.enc, 'base64');
+  const decipher = NodeCrypto.createDecipheriv('aes-128-cbc', key, iv);
+  return Buffer.concat([decipher.update(enc), decipher.final()]).toString(
+    'utf8',
+  );
 }
 
 function extractInlineString(html: string, name: string): string {
@@ -341,19 +353,13 @@ function extractBookId(path: string): string {
   return m ? m[1] : '';
 }
 
-function base64ToBytes(b64: string): Uint8Array {
-  let s = (b64 || '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
-  while (s.length % 4) s += '=';
-  return new Uint8Array(Buffer.from(s, 'base64'));
-}
-
 export default definePlugin(
   {
     apiVersion: 3,
     id: 'tomatomtl',
     name: 'TomatoMTL',
     baseUrl: SITE,
-    version: '1.2.1',
+    version: '1.2.2',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [

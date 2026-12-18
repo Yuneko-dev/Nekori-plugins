@@ -1,4 +1,3 @@
-import { gcm } from '@nekori/aes';
 import {
   type Chapter,
   ChapterLayout,
@@ -214,20 +213,20 @@ function openBootstrapEnvelope(
   ) {
     throw new Error('bad_bootstrap_envelope');
   }
-  const aad = new TextEncoder().encode(`stream-bootstrap-v1\n${apiHref}`);
-  const key = NodeCrypto.createHash('sha256').update(aad).digest();
-  const plain = gcm(new Uint8Array(key), hexToBytes(envelope.iv), aad).decrypt(
-    new Uint8Array(Buffer.from(envelope.data, 'base64')),
-  );
-  return JSON.parse(new TextDecoder().decode(plain));
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    out[i / 2] = parseInt(hex.substring(i, i + 2), 16);
+  const raw = Buffer.from(envelope.data, 'base64');
+  if (raw.byteLength < 16) {
+    throw new Error('bad_bootstrap_envelope');
   }
-  return out;
+  const aad = Buffer.from(`stream-bootstrap-v1\n${apiHref}`, 'utf8');
+  const key = Buffer.from(NodeCrypto.createHash('sha256').update(aad).digest());
+  const iv = Buffer.from(envelope.iv, 'hex');
+  const body = raw.subarray(0, raw.byteLength - 16);
+  const tag = raw.subarray(raw.byteLength - 16);
+  const decipher = NodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAAD(aad);
+  decipher.setAuthTag(tag);
+  const plain = Buffer.concat([decipher.update(body), decipher.final()]);
+  return JSON.parse(plain.toString('utf8'));
 }
 
 async function getStreamDataFromEmbed(
@@ -341,7 +340,7 @@ export default definePlugin(
     id: 'nguonc',
     name: 'NguonC',
     baseUrl: SITE,
-    version: '1.3.0',
+    version: '1.3.1',
     assets: { icon: 'icon.png', customJS: 'player.js' },
     defaultContentType: ContentType.Video,
     renderHomepage: () => [{ type: HomepageType.Popular }],

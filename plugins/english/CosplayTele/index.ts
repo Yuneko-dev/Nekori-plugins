@@ -1,4 +1,3 @@
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
 import {
   type Chapter,
   ChapterLayout,
@@ -37,6 +36,18 @@ const topCosplayOptions = [
   { label: '3 day', value: `${SITE}/3-day/` },
   { label: '7 Day', value: `${SITE}/7-day/` },
 ];
+
+function isUrlAbsolute(url: string): boolean {
+  if (url) {
+    if (url.indexOf('//') === 0) return true;
+    if (url.indexOf('://') === -1) return false;
+    if (url.indexOf('.') === -1) return false;
+    if (url.indexOf('/') === -1) return false;
+    if (url.indexOf(':') > url.indexOf('/')) return false;
+    if (url.indexOf('://') < url.indexOf('.')) return true;
+  }
+  return false;
+}
 
 function cleanTitle(raw: string): string {
   let title = decodeHtmlEntities(raw).trim();
@@ -335,7 +346,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'cosplaytele',
     name: 'CosplayTele',
-    version: '1.2.0',
+    version: '1.2.1',
     baseUrl: SITE,
     assets: {
       icon: 'icon.png',

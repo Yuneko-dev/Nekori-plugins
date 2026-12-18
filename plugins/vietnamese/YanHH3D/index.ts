@@ -1,4 +1,3 @@
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
 import {
   type Chapter,
   ChapterLayout,
@@ -59,6 +58,18 @@ const settings = [
     type: InputType.Switch,
   },
 ] satisfies SettingNode[];
+
+function isUrlAbsolute(url: string): boolean {
+  if (url) {
+    if (url.indexOf('//') === 0) return true;
+    if (url.indexOf('://') === -1) return false;
+    if (url.indexOf('.') === -1) return false;
+    if (url.indexOf('/') === -1) return false;
+    if (url.indexOf(':') > url.indexOf('/')) return false;
+    if (url.indexOf('://') < url.indexOf('.')) return true;
+  }
+  return false;
+}
 
 function urlToPath(url: string): string {
   if (!url) return '';
@@ -291,7 +302,7 @@ export default definePlugin(
     id: 'yanhh3d.plus',
     name: 'YanHH3D',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png', customJS: 'player.js' },
     defaultContentType: ContentType.Video,
     imageRequestInit: {

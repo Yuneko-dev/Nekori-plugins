@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import crypto from 'node:crypto';
 import test from 'node:test';
+
 import { fixture, latest, popular } from './v3-source-fixture.mjs';
 
 const filtered = (plugin, filters, page = 1) =>
@@ -111,7 +114,23 @@ test('AnimeVsub: genre list stops after the only page', async () => {
   assert.equal(page.hasNextPage, false);
 });
 
-test('HentaiZ: search keeps both the keyword and explicit sort', async () => {
+test('HentaiZ: search keeps both the keyword and explicit sort and decrypts AES-256-CTR stream', async () => {
+  const videoId = 'deadbeef-1234';
+  const key = crypto.createHash('sha256').update(videoId).digest();
+  const iv = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+  const cipher = crypto.createCipheriv('aes-256-ctr', key, iv);
+  const payload = JSON.stringify({
+    id: videoId,
+    segmentDomains: ['https://cdn.test'],
+    defaultM3u8: {
+      master: '#EXTM3U\n720p/playlist.m3u8',
+      playlists: ['#EXTM3U\nseg.ts'],
+    },
+  });
+  const encrypted = Buffer.concat([
+    cipher.update(payload, 'utf8'),
+    cipher.final(),
+  ]);
   const { plugin, requests } = await fixture(
     'vietnamese/HentaiZ',
     'hentaiz',
@@ -126,8 +145,22 @@ test('HentaiZ: search keeps both the keyword and explicit sort', async () => {
           },
         ],
       }),
+      '/watch/test/__data.json': JSON.stringify({
+        nodes: [
+          null,
+          null,
+          {
+            data: [
+              { episode: 1 },
+              { embedUrl: 2 },
+              'https://x.haiten.org/embed?v=' + videoId,
+            ],
+          },
+        ],
+      }),
+      ['/watch/' + videoId]:
+        `${iv.toString('hex')}:${encrypted.toString('hex')}`,
     },
-    { '@nekori/aes': {} },
   );
   first(
     await plugin.search({
@@ -140,6 +173,15 @@ test('HentaiZ: search keeps both the keyword and explicit sort', async () => {
   assert.equal(params.get('q'), 'a & b');
   assert.equal(params.get('sort'), 'views_desc');
   assert.equal(params.get('page'), '2');
+  const chapter = await plugin.chapter({
+    work: '/watch/test',
+    path: '/watch/test',
+  });
+  assert.equal(chapter.contentType, 'video');
+  assert.match(
+    chapter.html,
+    /https:\/\/cdn\.test\/deadbeef-1234\/master\.m3u8/,
+  );
 });
 
 test('KKPhim: typed list, genre, server volume and checkpoint', async () => {
@@ -179,20 +221,48 @@ test('KKPhim: typed list, genre, server volume and checkpoint', async () => {
   );
 });
 
-test('NguonC: year selection goes to the year archive', async () => {
-  const { plugin } = await fixture(
-    'vietnamese/NguonC',
-    'nguonc',
-    [popular],
-    {
-      '/api/films/nam-phat-hanh/2025': JSON.stringify({
-        status: 'success',
-        items: [{ name: 'Book', slug: 'test' }],
+test('NguonC: year selection goes to the year archive and opens AES-256-GCM bootstrap envelope', async () => {
+  const apiHref = 'https://embed.test/api/boot';
+  const aad = Buffer.from(`stream-bootstrap-v1\n${apiHref}`, 'utf8');
+  const key = crypto.createHash('sha256').update(aad).digest();
+  const iv = Buffer.from('0102030405060708090a0b0c', 'hex');
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const body = Buffer.concat([
+    cipher.update(
+      JSON.stringify({
+        preissued: { playlist: 'https://cdn.test/live.m3u8' },
+        video: 'vid-hash-1',
       }),
-    },
-    { '@nekori/aes': {} },
-  );
+      'utf8',
+    ),
+    cipher.final(),
+  ]);
+  const envelope = {
+    format: 'aesgcm-v1',
+    iv: iv.toString('hex'),
+    data: Buffer.concat([body, cipher.getAuthTag()]).toString('base64'),
+  };
+  const { plugin } = await fixture('vietnamese/NguonC', 'nguonc', [popular], {
+    '/api/films/nam-phat-hanh/2025': JSON.stringify({
+      status: 'success',
+      items: [{ name: 'Book', slug: 'test' }],
+    }),
+    '/api/film/test': JSON.stringify({
+      movie: {
+        episodes: [
+          { items: [{ slug: 'tap-1', embed: 'https://embed.test/v/1' }] },
+        ],
+      },
+    }),
+    '/v/1': `<script id="stream-bootstrap">${JSON.stringify({ api: apiHref })}</script>`,
+    '/api/boot': JSON.stringify(envelope),
+  });
   first(await filtered(plugin, { year: '2025' }));
+  const chapter = await plugin.chapter({ work: 'test', path: 'test/0/tap-1' });
+  assert.equal(chapter.contentType, 'video');
+  assert.match(chapter.html, /data-playlist="https:\/\/cdn\.test\/live\.m3u8"/);
+  assert.match(chapter.html, /data-hash="vid-hash-1"/);
 });
 
 test('ShortMax: filtered shelf retains the canonical genre path', async () => {

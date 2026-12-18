@@ -1,4 +1,3 @@
-import { ctr } from '@nekori/aes';
 import {
   type Chapter,
   ChapterLayout,
@@ -34,10 +33,6 @@ const EMBED_ORIGIN = 'https://x.haiten.org';
 const REMOTE_HASH_KEY = 'htz_remote_hash';
 const REMOTE_HASH_TTL = 6 * 60 * 60 * 1000; // 6h
 
-function hexToBytes(hex: string): Uint8Array {
-  return Buffer.from(hex, 'hex');
-}
-
 type VideoData = {
   id: string;
   segDomain: string;
@@ -70,12 +65,17 @@ async function decryptVideoData(
       return null;
     }
 
-    const iv = hexToBytes(text.substring(0, colonIdx));
-    const ct = hexToBytes(text.substring(colonIdx + 1));
-    const key = NodeCrypto.createHash('sha256').update(videoId).digest();
+    const iv = Buffer.from(text.substring(0, colonIdx), 'hex');
+    const ct = Buffer.from(text.substring(colonIdx + 1), 'hex');
+    const key = Buffer.from(
+      NodeCrypto.createHash('sha256').update(videoId).digest(),
+    );
 
-    const cipher = ctr(key, iv);
-    const jsonStr = new TextDecoder().decode(cipher.decrypt(ct));
+    const decipher = NodeCrypto.createDecipheriv('aes-256-ctr', key, iv);
+    const jsonStr = Buffer.concat([
+      decipher.update(ct),
+      decipher.final(),
+    ]).toString('utf8');
     const data = JSON.parse(jsonStr);
 
     const m3u8 = data.defaultM3u8;
@@ -523,7 +523,7 @@ export default definePlugin(
     id: 'hentaiz',
     name: 'HentaiZ',
     baseUrl: SITE,
-    version: '1.2.0',
+    version: '1.2.1',
     assets: { icon: 'icon.png', customJS: 'player.js' },
     defaultContentType: ContentType.Video,
     contentWarning: ContentWarning.Nsfw,

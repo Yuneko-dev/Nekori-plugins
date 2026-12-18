@@ -1,5 +1,3 @@
-import { utf8ToBytes } from '@libs/utils';
-import { cbc } from '@nekori/aes';
 import {
   ChapterLayout,
   ChapterState,
@@ -28,11 +26,12 @@ function generateSignature(urlPath: string): string {
     path: pathname,
   });
 
-  const key = utf8ToBytes(AES_KEY);
-  const iv = utf8ToBytes(AES_KEY);
-  const cipher = cbc(key, iv);
-  const encrypted = cipher.encrypt(utf8ToBytes(payload));
-  return Buffer.from(encrypted).toString('base64');
+  const key = Buffer.from(AES_KEY, 'utf8');
+  const cipher = NodeCrypto.createCipheriv('aes-128-cbc', key, key);
+  return Buffer.concat([
+    cipher.update(payload, 'utf8'),
+    cipher.final(),
+  ]).toString('base64');
 }
 
 function generateHash(): string {
@@ -54,13 +53,12 @@ function decryptContent(content: string, hash: string): string {
     .digest('hex')
     .slice(0, 16);
 
-  const key = utf8ToBytes(aesKey);
-  const iv = utf8ToBytes(aesKey);
-  const decipher = cbc(key, iv);
-  const decrypted = decipher.decrypt(
-    new Uint8Array(Buffer.from(content, 'base64')),
-  );
-  return Buffer.from(decrypted).toString('utf8');
+  const key = Buffer.from(aesKey, 'utf8');
+  const decipher = NodeCrypto.createDecipheriv('aes-128-cbc', key, key);
+  return Buffer.concat([
+    decipher.update(Buffer.from(content, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
 }
 
 async function apiGet(ctx: Context, urlPath: string) {
@@ -138,7 +136,7 @@ export default definePlugin(
     id: 'metruyencv',
     name: 'MeTruyenCV',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [{ type: HomepageType.Popular }],

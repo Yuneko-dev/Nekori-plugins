@@ -1,7 +1,17 @@
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
-import { bytesToUtf8 } from '@libs/utils';
 import { Buffer } from '@nekori/utils';
 import { NodeHtmlMarkdown } from 'node-html-markdown';
+
+function isUrlAbsolute(url: string): boolean {
+  if (url) {
+    if (url.indexOf('//') === 0) return true;
+    if (url.indexOf('://') === -1) return false;
+    if (url.indexOf('.') === -1) return false;
+    if (url.indexOf('/') === -1) return false;
+    if (url.indexOf(':') > url.indexOf('/')) return false;
+    if (url.indexOf('://') < url.indexOf('.')) return true;
+  }
+  return false;
+}
 
 export const htmlToMarkdown = (html: string): string => {
   if (html.length === 0) {
@@ -65,14 +75,14 @@ export function urlToPath(url: string): string {
 export const decodeXorChunk = (encoded: string, key: string): string => {
   const input = Buffer.from(encoded, 'base64');
   if (!key) {
-    return bytesToUtf8(input);
+    return input.toString('utf8');
   }
 
   const output: number[] = [];
   for (let i = 0; i < input.length; i++) {
     output.push(input[i] ^ key.charCodeAt(i % key.length));
   }
-  return bytesToUtf8(new Uint8Array(output));
+  return Buffer.from(output).toString('utf8');
 };
 
 export const parseProtectedChunks = (raw: string): string[] => {

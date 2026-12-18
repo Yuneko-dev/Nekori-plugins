@@ -276,6 +276,21 @@ export default tseslint.config(
                 'Legacy @libs/aes is not allowed. Use NodeCrypto from @nekori/utils instead.',
             },
             {
+              group: ['@nekori/aes*'],
+              message:
+                '@nekori/aes has been removed. Use NodeCrypto from @nekori/utils instead.',
+            },
+            {
+              group: ['@libs/utils*'],
+              message:
+                'Legacy @libs/utils is not allowed. Use Buffer from @nekori/utils or TextEncoder/TextDecoder instead.',
+            },
+            {
+              group: ['@libs/isAbsoluteUrl*'],
+              message:
+                'Legacy @libs/isAbsoluteUrl is not allowed. Check URLs locally instead.',
+            },
+            {
               group: ['@/lib/pluginError*'],
               message:
                 'Do not import app internals (@/lib/pluginError) in plugins.',

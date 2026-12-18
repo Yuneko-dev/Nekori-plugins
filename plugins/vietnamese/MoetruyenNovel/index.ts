@@ -185,7 +185,7 @@ export default definePlugin(
     id: 'moetruyen.novel',
     name: 'Moetruyen Novel',
     baseUrl: SITE,
-    version: '1.1.0',
+    version: '1.1.1',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [

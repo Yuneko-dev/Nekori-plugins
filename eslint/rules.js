@@ -19,12 +19,6 @@ const NEKORI_IMPORTS = [
 
 // Temporarily retained with warnings while existing V3 plugins migrate away.
 const DEPRECATED_IMPORTS = {
-  '@nekori/aes':
-    '@nekori/aes is deprecated. Use NodeCrypto from @nekori/utils instead.',
-  '@libs/utils':
-    '@libs/utils is a legacy LNReader import. Use Buffer from @nekori/utils or TextEncoder/TextDecoder instead.',
-  '@libs/isAbsoluteUrl':
-    '@libs/isAbsoluteUrl is a legacy LNReader import. Check URLs locally instead.',
   '@libs/pluginError':
     '@libs/pluginError is a legacy LNReader import path pending migration to @nekori/*.',
 };

@@ -1,4 +1,3 @@
-import { bytesToUtf8 } from '@libs/utils';
 import {
   type Chapter,
   ChapterLayout,
@@ -20,6 +19,7 @@ import { load as loadCheerio } from 'cheerio';
 import { decodeGbk } from './gbk';
 
 const PC_BASE = 'https://b.faloo.com';
+const utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 const LETTER_OPTIONS = [
   { label: '不限 (Any)', value: '0' },
@@ -113,13 +113,13 @@ class Faloo {
     const bytes = new Uint8Array(await response.arrayBuffer());
     const charset =
       contentType.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ||
-      bytesToUtf8(bytes.subarray(0, 2048)).match(
-        /<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i,
-      )?.[1];
+      utf8Decoder
+        .decode(bytes.subarray(0, 2048))
+        .match(/<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i)?.[1];
     const hasUtf8Bom =
       bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
     return hasUtf8Bom || /^utf-?8$/i.test(charset || '')
-      ? bytesToUtf8(bytes)
+      ? utf8Decoder.decode(bytes)
       : decodeGbk(bytes);
   }
 
@@ -505,7 +505,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'faloo.com',
     name: 'Faloo',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: 'https://www.faloo.com',
     assets: { icon: 'icon.png' },
     imageRequestInit: {

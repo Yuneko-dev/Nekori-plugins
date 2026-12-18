@@ -1,5 +1,4 @@
-import { gcm } from '@nekori/aes';
-import { Buffer } from '@nekori/utils';
+import { Buffer, NodeCrypto } from '@nekori/utils';
 
 import { ChapterDocument, NovelAsset, NovelReaderConfig } from './interface';
 
@@ -34,6 +33,31 @@ function asBufferView(bytes: Uint8Array): Buffer {
     bytes.byteOffset,
     bytes.byteLength,
   );
+}
+
+function decryptAes256Gcm(
+  key: Buffer,
+  nonce: Uint8Array,
+  ciphertextWithTag: Uint8Array,
+  aad: Uint8Array,
+): Buffer {
+  if (ciphertextWithTag.byteLength < 16) {
+    throw new Error('Invalid GCM payload');
+  }
+  const body = asBufferView(
+    ciphertextWithTag.subarray(0, ciphertextWithTag.byteLength - 16),
+  );
+  const tag = asBufferView(
+    ciphertextWithTag.subarray(ciphertextWithTag.byteLength - 16),
+  );
+  const decipher = NodeCrypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    asBufferView(nonce),
+  );
+  decipher.setAAD(asBufferView(aad));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(body), decipher.final()]);
 }
 
 function unwrapKey(grantValue: string, normalizedStorageKey: string) {
@@ -118,11 +142,14 @@ export async function openChapter(
 
   const aad = utf8Encoder.encode(`BFANG-NOVEL-v1.${storageKey}`);
 
-  const plain = gcm(key, payload.subarray(5, 17), aad).decrypt(
+  const plain = decryptAes256Gcm(
+    key,
+    payload.subarray(5, 17),
     payload.subarray(17),
+    aad,
   );
 
-  return JSON.parse(asBufferView(plain).toString('utf8')) as ChapterDocument;
+  return JSON.parse(plain.toString('utf8')) as ChapterDocument;
 }
 
 export async function decryptImage(
@@ -165,10 +192,12 @@ export async function decryptImage(
   );
 
   // payload[25..] = ciphertext || 16-byte GCM tag.
-  const image = gcm(key, payload.subarray(13, 25), aad).decrypt(
+  const image = decryptAes256Gcm(
+    key,
+    payload.subarray(13, 25),
     payload.subarray(25),
+    aad,
   );
 
-  const base64 = asBufferView(image).toString('base64');
-  return base64;
+  return image.toString('base64');
 }

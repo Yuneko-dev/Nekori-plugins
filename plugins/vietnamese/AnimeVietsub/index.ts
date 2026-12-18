@@ -1,4 +1,3 @@
-import { isUrlAbsolute } from '@libs/isAbsoluteUrl';
 import {
   type Chapter,
   ChapterLayout,
@@ -39,6 +38,18 @@ const settings = [
     type: InputType.Switch,
   },
 ] satisfies SettingNode[];
+
+function isUrlAbsolute(url: string): boolean {
+  if (url) {
+    if (url.indexOf('//') === 0) return true;
+    if (url.indexOf('://') === -1) return false;
+    if (url.indexOf('.') === -1) return false;
+    if (url.indexOf('/') === -1) return false;
+    if (url.indexOf(':') > url.indexOf('/')) return false;
+    if (url.indexOf('://') < url.indexOf('.')) return true;
+  }
+  return false;
+}
 
 function urlToPath(url: string): string {
   if (!isUrlAbsolute(url)) {
@@ -278,7 +289,7 @@ export default definePlugin(
     id: 'animevietsub',
     name: 'AnimeVietsub',
     baseUrl: SITE,
-    version: '1.4.0',
+    version: '1.4.1',
     assets: { icon: 'icon.png', customJS: 'player.js' },
     defaultContentType: ContentType.Video,
     imageRequestInit: {

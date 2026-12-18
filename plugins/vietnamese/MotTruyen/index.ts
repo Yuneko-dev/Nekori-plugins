@@ -1,5 +1,3 @@
-import { utf8ToBytes } from '@libs/utils';
-import { ecb } from '@nekori/aes';
 import {
   ChapterLayout,
   ChapterState,
@@ -11,7 +9,7 @@ import {
   NekoriEvents,
   WorkStatus,
 } from '@nekori/api/plugin';
-import { Buffer } from '@nekori/utils';
+import { Buffer, NodeCrypto } from '@nekori/utils';
 import { load } from 'cheerio';
 const API_HOSTS = [
   'https://api-01.mottruyen.vn',
@@ -70,12 +68,16 @@ function imageUrl(path: string): string {
 }
 
 function decryptChapterPayload(base64Ciphertext: string): string {
-  const key = utf8ToBytes(CHAPTER_AES_KEY);
-  const decipher = ecb(key, { disablePadding: false });
-  const decrypted = decipher.decrypt(
-    new Uint8Array(Buffer.from(base64Ciphertext, 'base64')),
+  const key = Buffer.from(CHAPTER_AES_KEY, 'utf8');
+  const decipher = NodeCrypto.createDecipheriv(
+    'aes-256-ecb',
+    key,
+    Buffer.alloc(0),
   );
-  return Buffer.from(decrypted).toString('utf8');
+  return Buffer.concat([
+    decipher.update(Buffer.from(base64Ciphertext, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
 }
 
 function deepFindContent(node: any, depth = 0): string {
@@ -236,7 +238,7 @@ export default definePlugin(
     id: 'mottruyen.com.vn',
     name: 'Mọt Truyện',
     baseUrl: WEB_HOST,
-    version: '1.1.1',
+    version: '1.1.2',
     assets: { icon: 'icon.png' },
 
     renderHomepage: () => [{ type: HomepageType.Popular }],

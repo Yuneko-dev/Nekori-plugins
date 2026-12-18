@@ -78,7 +78,7 @@ export default definePlugin(
     id: 'ln.hako.vn',
     name: 'Hako Novel',
     assets: { icon: 'icon.png' },
-    version: '1.4.1',
+    version: '1.4.2',
     baseUrl,
     imageRequestInit: { headers: { Referer: baseUrl } },
     getSettings: () => [

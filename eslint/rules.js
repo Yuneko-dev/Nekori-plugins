@@ -27,6 +27,7 @@ const NEKORI_IMPORTS = [
   '@nekori/plugin',
   '@nekori/pluginMetadata',
   '@nekori/utils',
+  '@nekori/api/plugin',
 
   'node-html-markdown',
 ];
@@ -34,8 +35,6 @@ const NEKORI_IMPORTS = [
 const DEPRECATED_IMPORTS = ['@nekori/aes'];
 
 const ALLOWED_IMPORTS = new Set([
-  // The V3 authoring SDK is required, not an optional LNReader extension.
-  '@nekori/api/plugin',
   ...LNREADER_IMPORTS,
   ...NEKORI_IMPORTS,
   ...DEPRECATED_IMPORTS,
@@ -146,32 +145,6 @@ export default {
             context.report({
               node: node.source,
               messageId: 'deprecated',
-            });
-          }
-        }
-
-        return getImportVisitors(check);
-      },
-    },
-
-    'no-lnreader-incompatible-imports': {
-      meta: {
-        type: 'problem',
-        schema: [],
-        messages: {
-          nekori:
-            'WARNING: Plugins using this import will only be compatible with Nekori (no backward compatibility with original LNReader).',
-        },
-      },
-
-      create(context) {
-        function check(node) {
-          const source = getSource(node);
-
-          if (source && isNekoriImport(source)) {
-            context.report({
-              node: node.source,
-              messageId: 'nekori',
             });
           }
         }

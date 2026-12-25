@@ -6,6 +6,7 @@ import {
   ContentType,
   type Context,
   definePlugin,
+  delay,
   type Details,
   HomepageType,
   InputType,
@@ -174,11 +175,50 @@ const SORT_OPTIONS = [
   { label: '总收藏排序 (Favorites)', value: 'total_favor' },
 ];
 
+const DEFAULT_REQUEST_DELAY_MS = 1000;
+const MAX_REQUEST_DELAY_MS = 10_000;
+
+let ciweimaoRequestQueue: Promise<void> = Promise.resolve();
+let ciweimaoLastRequestAt = 0;
+
+async function waitForRequestSlot(
+  delayMs: number,
+  signal: Context['signal'],
+): Promise<void> {
+  let release!: () => void;
+  const turn = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const previous = ciweimaoRequestQueue;
+  ciweimaoRequestQueue = previous.then(() => turn);
+  await previous;
+  try {
+    const wait = Math.max(0, ciweimaoLastRequestAt + delayMs - Date.now());
+    if (wait > 0) await delay(wait, signal);
+    ciweimaoLastRequestAt = Date.now();
+  } finally {
+    release();
+  }
+}
+
 class Ciweimao {
   constructor(private readonly ctx: Context) {}
 
+  private getRequestDelayMs(): number {
+    const stored = this.ctx.settings.ciweimaoRequestDelayMs;
+    const value =
+      typeof stored === 'number'
+        ? stored
+        : typeof stored === 'string' && stored.trim()
+          ? Number(stored)
+          : NaN;
+    if (!Number.isFinite(value)) return DEFAULT_REQUEST_DELAY_MS;
+    return Math.min(MAX_REQUEST_DELAY_MS, Math.max(0, Math.floor(value)));
+  }
+
   private async fetchDocument(url: string) {
-    const response = await this.ctx.fetch(url);
+    await waitForRequestSlot(this.getRequestDelayMs(), this.ctx.signal);
+    const response = await this.ctx.fetch(url, { signal: this.ctx.signal });
     if (!response.ok) {
       throw new Error(`Ciweimao request failed: HTTP ${response.status}`);
     }
@@ -487,7 +527,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: 'https://www.ciweimao.com',
     assets: { icon: 'icon.svg' },
     imageRequestInit: {
@@ -574,6 +614,15 @@ export default definePlugin(
         },
       ];
     },
+    getSettings: () => [
+      {
+        key: 'ciweimaoRequestDelayMs',
+        label:
+          'Thời gian chờ giữa các yêu cầu (ms, 0–10000; mặc định 1000; 0 = tắt)',
+        type: InputType.Text,
+        defaultValue: String(DEFAULT_REQUEST_DELAY_MS),
+      },
+    ],
     search: ({ ctx, page, filters, query }) =>
       listing(ctx, page, filters, query),
     details: ({ ctx, path }) => new Ciweimao(ctx).details(path),

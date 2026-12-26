@@ -78,7 +78,7 @@ export default definePlugin(
     id: 'ln.hako.vn',
     name: 'Hako Novel',
     assets: { icon: 'icon.png' },
-    version: '1.4.2',
+    version: '1.4.3',
     baseUrl,
     imageRequestInit: { headers: { Referer: baseUrl } },
     getSettings: () => [
@@ -86,6 +86,7 @@ export default definePlugin(
         key: 'domain',
         defaultValue: baseUrl,
         label: 'Chọn tên miền',
+        requiresRestart: true,
         type: InputType.Picker,
         options: [
           {

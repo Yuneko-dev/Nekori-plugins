@@ -170,7 +170,7 @@ export default definePlugin(
     id: 'yuneko.m3uplayer',
     name: 'M3U Player',
     assets: { icon: 'icon.png' },
-    version: '1.2.0',
+    version: '1.2.1',
     baseUrl: 'https://vnepg.site',
     defaultContentType: ContentType.Video,
     getSettings: () => [
@@ -183,6 +183,7 @@ export default definePlugin(
       {
         key: 'referer',
         label: 'Referer URL (Optional)',
+        requiresRestart: true,
         type: InputType.Text,
         defaultValue: '',
       },

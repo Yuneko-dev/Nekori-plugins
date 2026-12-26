@@ -668,7 +668,7 @@ export default definePlugin(
     id: 'sangtacviet',
     name: 'Sáng Tác Việt',
     baseUrl: SITE,
-    version: '1.2.0',
+    version: '1.2.1',
     assets: { icon: 'icon.png', customJS: 'custom.js' },
     resolveBaseUrl: ({ settings, defaultUrl }) =>
       DOMAINS[String(settings.selectedDomain)] || defaultUrl,
@@ -681,6 +681,7 @@ export default definePlugin(
         key: 'selectedDomain',
         type: InputType.Picker,
         label: 'Tên miền',
+        requiresRestart: true,
         defaultValue: 'sangtacviet.app',
         options: Object.keys(DOMAINS).map(h => ({ label: h, value: h })),
       },

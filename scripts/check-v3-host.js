@@ -57,7 +57,7 @@ module.exports.default = definePlugin({
     if (baseUrl !== settings.address) throw new Error('Unexpected rate limit origin');
     return [{ permits: 1, match: url => {
       if (url.pathname === '/reject') throw new Error('Rule rejected request');
-      return url.pathname === '/x';
+      return url.pathname === '/x' ? 1 : 0;
     }}];
   },
   getSettings: () => [

@@ -34,11 +34,11 @@ Khi bật **Đọc chương từ URL văn bản**, `checkResponse` ánh xạ HTT
 
 `index.ts` khai báo `rateLimits` cạnh `getSettings`. Bật **Giới hạn yêu cầu URL
 mẫu** rồi nạp lại nguồn hoặc khởi động lại app. Cờ `requiresRestart: true` trong
-`inputs.ts` để ứng dụng tự hiển thị lời nhắc theo ngôn ngữ giao diện. Quy tắc
-khớp đường dẫn `/sample.txt` trên cả địa chỉ mặc định và máy chủ HTTPS của bạn:
-tối đa hai lần bắt đầu trong 1000 ms và cách nhau ít nhất 250 ms. Mọi thao tác
-dùng chung hàng đợi của quy tắc qua `ctx.fetch`. Mặc định tắt; đổi cài đặt không
-thay đổi hàng đợi cho tới lần nạp sau.
+`inputs.ts` để ứng dụng tự hiển thị lời nhắc theo ngôn ngữ giao diện.
+`match` trả về số nguyên. Đường dẫn `/sample.txt` trên bất kỳ máy chủ nào
+tốn 1 lượt, các đường dẫn khác trả về `0` để bỏ qua quy tắc. Mọi thao tác
+dùng chung hàng đợi qua `ctx.fetch`, tối đa hai lần bắt đầu trong 1000 ms
+và cách nhau ít nhất 250 ms. Mặc định tắt. Cài đặt mới có hiệu lực từ lần nạp sau.
 
 Các số chỉ minh hoạ. Địa chỉ `.invalid` không có máy chủ thật. Để thử mạng,
 nhập URL HTTPS của máy chủ bạn kiểm soát có đường dẫn `/sample.txt`, rồi bật

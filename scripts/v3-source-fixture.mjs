@@ -9,7 +9,7 @@ import { URL } from 'node:url';
 
 // Exercise exactly the built files. No site or platform APIs are contacted.
 const require = createRequire(import.meta.url);
-const { Response } = globalThis;
+const { Request, Response } = globalThis;
 const host = await build({
   stdin: {
     contents: `export * as nekoriUtils from './src/nekori/utils';`,
@@ -46,7 +46,7 @@ export async function fixture(name, id, actions, routes, extraModules = {}) {
         : { ...modules, ...extraModules },
     warn: message => assert.fail(message),
     fetch: async (input, init) => {
-      const url = new URL(input);
+      const url = new URL(input instanceof Request ? input.url : input);
       requests.push(url);
       const body = routes[url.pathname];
       assert.notEqual(body, undefined, 'Unexpected request: ' + url);

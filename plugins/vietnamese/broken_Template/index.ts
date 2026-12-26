@@ -159,7 +159,7 @@ export default definePlugin(
           permits: 2,
           periodMs: 1000,
           intervalMs: 250,
-          match: url => url.pathname === '/sample.txt',
+          match: url => (url.pathname === '/sample.txt' ? 1 : 0),
         },
       ];
     },

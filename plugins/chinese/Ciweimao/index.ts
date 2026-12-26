@@ -10,6 +10,7 @@ import {
   HomepageType,
   InputType,
   NekoriEvents,
+  SettingPersistence,
   type Values,
   type Work,
   WorkStatus,
@@ -174,11 +175,21 @@ const SORT_OPTIONS = [
   { label: '总收藏排序 (Favorites)', value: 'total_favor' },
 ];
 
+const DEFAULT_REQUEST_DELAY_MS = 1000;
+const MAX_REQUEST_DELAY_MS = 10_000;
+
+function requestDelayMs(value: unknown): number {
+  const numeric =
+    typeof value === 'string' && !value.trim() ? NaN : Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_REQUEST_DELAY_MS;
+  return Math.min(MAX_REQUEST_DELAY_MS, Math.max(0, Math.floor(numeric)));
+}
+
 class Ciweimao {
   constructor(private readonly ctx: Context) {}
 
   private async fetchDocument(url: string) {
-    const response = await this.ctx.fetch(url);
+    const response = await this.ctx.fetch(url, { signal: this.ctx.signal });
     if (!response.ok) {
       throw new Error(`Ciweimao request failed: HTTP ${response.status}`);
     }
@@ -383,6 +394,7 @@ class Ciweimao {
         const content = this.parseChapterContent($);
         if (content) return content;
       } catch (error) {
+        if (this.ctx.signal.aborted) throw error;
         lastError = error;
       }
     }
@@ -487,12 +499,31 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: 'https://www.ciweimao.com',
     assets: { icon: 'icon.svg' },
     imageRequestInit: {
       headers: { Referer: 'https://www.ciweimao.com/' },
     },
+    rateLimits({ settings }) {
+      const delayMs = requestDelayMs(settings.ciweimaoRequestDelayMs);
+      if (delayMs <= 0) return [];
+      return [{ permits: 1, periodMs: delayMs }];
+    },
+    getSettings: () => [
+      {
+        key: 'ciweimaoRequestDelayMs',
+        label:
+          'Thời gian chờ giữa các yêu cầu (ms, 0–10000; mặc định 1000; 0 = tắt)',
+        type: InputType.Number,
+        defaultValue: DEFAULT_REQUEST_DELAY_MS,
+        min: 0,
+        max: MAX_REQUEST_DELAY_MS,
+        step: 1,
+        persistence: SettingPersistence.Persistent,
+        requiresRestart: true,
+      },
+    ],
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },

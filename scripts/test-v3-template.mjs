@@ -51,6 +51,8 @@ if (built) {
 } else assert.ok((await bundle('webview/index.ts', 'iife')).length);
 
 const events = [];
+const requestTimes = [];
+let expectedBaseUrl = plugin.baseUrl;
 let reads = 0,
   requests = 0;
 const runtime = init({
@@ -61,20 +63,19 @@ const runtime = init({
   modules: ({ createCookies }) => ({
     '@nekori/cookie': createCookies({
       async readArray(url) {
-        assert.equal(url, plugin.baseUrl);
+        assert.equal(url, expectedBaseUrl);
         reads++;
         return [{ name: 'locale', value: 'vi', hostOnly: true }];
       },
     }),
   }),
-  async fetch(url, init) {
-    assert.equal(url, plugin.baseUrl + '/sample.txt');
-    assert.equal(
-      new globalThis.Headers(init.headers).get('Accept-Language'),
-      'vi',
-    );
+  async fetch(input, init) {
+    const request = new globalThis.Request(input, init);
+    assert.equal(request.url, expectedBaseUrl + '/sample.txt');
+    assert.equal(request.headers.get('Accept-Language'), 'vi');
     assert.equal(init.signal.aborted, false);
     requests++;
+    requestTimes.push(globalThis.performance.now());
     return new globalThis.Response('<em>offline</em>');
   },
 });
@@ -102,13 +103,22 @@ const webview = '/library/webview';
 const sky = '/library/sky';
 const sea = '/library/sea';
 const moon = '/library/moon';
-assert.deepEqual(first.items.map(book => book.path), [webview, sky]);
-assert.deepEqual(last.items.map(book => book.path), [sea, moon]);
+assert.deepEqual(
+  first.items.map(book => book.path),
+  [webview, sky],
+);
+assert.deepEqual(
+  last.items.map(book => book.path),
+  [sea, moon],
+);
 assert.equal((await list(cards[1])).items[0].path, moon);
 const { type, value } = cards[2];
 const custom = await list({ type, value });
 assert.equal(custom.hasNextPage, true);
-assert.deepEqual(custom.items.map(row => row.path), [webview, sea]);
+assert.deepEqual(
+  custom.items.map(row => row.path),
+  [webview, sea],
+);
 assert.deepEqual(
   (await list({ type, value }, 2)).items.map(row => row.path),
   [moon],
@@ -118,10 +128,19 @@ const inputs = [
   (await source.settings()).definitions,
   (await source.filters()).definitions,
 ];
-const covered = new Set(inputs.flat().map(node => node.type));
-for (const field of validateSchema(inputs.flat(), 'setting'))
-  covered.add(field.type);
+const fields = [
+  ...validateSchema(inputs[0], 'setting'),
+  ...validateSchema(inputs[1], 'filter'),
+];
+const covered = new Set([...inputs.flat(), ...fields].map(node => node.type));
 assert.deepEqual(covered, new Set(Object.values(InputType)));
+assert.deepEqual(
+  fields.filter(field => field.requiresRestart).map(field => field.key),
+  ['samplePacing', 'site'],
+);
+for (const field of fields)
+  if (field.type === InputType.Number || field.type === InputType.Range)
+    assert.equal(field.step, 1, 'Template numeric fields demonstrate integers');
 const search = async (query, filters) =>
   (await source.search({ query, filters, page: 1 })).items.map(row => row.path);
 assert.deepEqual(await search('trời'), [sky, sea]);
@@ -188,15 +207,40 @@ assert.match(remote.html, /&lt;em&gt;offline&lt;\/em&gt;/);
 assert.match(remote.injectDocumentStartJavaScript, /nekoriTemplateStarted/);
 await set('tips', false);
 await set('site', 'mirror');
+await set('samplePacing', true);
 assert.equal(source.metadata.baseUrl, plugin.baseUrl);
 assert.equal((await source.settings()).values.tips, false);
 await runtime.call('host.sessionEnd', { id, ...session });
 assert.equal((await source.settings()).values.code, '');
 await setImmediate();
+expectedBaseUrl = 'https://mirror.example.invalid';
 await activate('second', 'first');
 const updated = runtime.get(id);
 assert.equal(updated.metadata.baseUrl, 'https://mirror.example.invalid');
 assert.equal((await updated.settings()).values.tips, true);
+const secondSession = await runtime.call('host.sessionBegin', { id });
+const secondSet = (storageKey, value) =>
+  runtime.call('plugin.settingSet', { id, storageKey, value }, secondSession);
+const remoteChapter = () =>
+  runtime.call(
+    'plugin.chapter',
+    { id, work: sky, path: sky + '/1' },
+    secondSession,
+  );
+await secondSet('remote', true);
+const beforePacing = requestTimes.length;
+await Promise.all([remoteChapter(), remoteChapter(), remoteChapter()]);
+const starts = requestTimes.slice(beforePacing);
+assert.equal(starts.length, 3);
+// Lower bounds allow timer resolution; no upper bound depends on machine load.
+assert.ok(starts[1] - starts[0] >= 200, 'minimum request spacing');
+assert.ok(starts[2] - starts[0] >= 950, 'two permits per period');
+// Saving a setting must not rebuild or reset a loaded source's queue.
+await secondSet('samplePacing', false);
+await Promise.all([remoteChapter(), remoteChapter()]);
+assert.ok(requestTimes.at(-2) - starts[2] >= 200, 'policy stays active');
+assert.ok(requestTimes.at(-1) - starts[2] >= 950, 'queue survives settings');
+await runtime.call('host.sessionEnd', { id, ...secondSession });
 await setImmediate();
 assert.equal(events.filter(item => item.event === 'ready').length, 2);
 for (const name of ['setting.change', 'storage.change'])
@@ -204,5 +248,5 @@ for (const name of ['setting.change', 'storage.change'])
 assert(events.every(item => item.failed === 0));
 await runtime.remove(id);
 process.stdout.write(
-  'Template V3: offline bundle, assets, input types, search, chapters and events passed.\n',
+  'Template V3: offline bundle, assets, input types, search, chapters, rate limits and events passed.\n',
 );

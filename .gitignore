@@ -1,5 +1,6 @@
 node_modules
 /.nekori/
+/plugins/vietnamese/Template/
 .vscode
 .idea
 .env

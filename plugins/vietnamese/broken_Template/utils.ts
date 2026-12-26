@@ -2,7 +2,9 @@ import {
   type Chapter,
   ChapterLayout,
   ContentType,
+  createPluginError,
   type Exclusions,
+  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -66,7 +68,10 @@ export const books = [
 
 export function findBook(path: string) {
   const book = books.find(item => item.path === path);
-  if (!book) throw new Error('Không tìm thấy tác phẩm mẫu');
+  if (!book)
+    throw createPluginError(PluginError.NovelNotFound, {
+      message: 'Không tìm thấy tác phẩm mẫu.',
+    });
   return book;
 }
 
@@ -87,7 +92,10 @@ export function chapters(
             'Tải trang HTTPS của bạn',
           ][i]
         : 'Chương ' + (i + 1) + ' · ' + contentType,
-    releasedAt: book.date,
+    // Nhãn không có ngày chính xác: giữ nguyên chữ, không suy đoán thời điểm.
+    ...(book.layout === ChapterLayout.Volume && i === 1
+      ? { releaseLabel: 'Bản bổ sung, chưa công bố ngày' }
+      : { releasedAt: book.date }),
     scanlators: ['Nhóm mẫu'],
     contentType,
     ...(book.layout === ChapterLayout.Volume ? { page: 'Tập ' + (i + 1) } : {}),

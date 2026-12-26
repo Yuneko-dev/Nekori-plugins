@@ -1,6 +1,7 @@
 # Writing a Nekori V3 plugin
 
 [Tiếng Việt](docs_vi.md) · [Workspace setup](../README.md#development) ·
+[NekoriAPI V3 authoring guide](https://github.com/Yuneko-dev/NekoriAPI/blob/main/packages/api/README.md#author-a-v3-plugin) ·
 [Runnable offline example](quickstart.md#write-an-offline-plugin) ·
 [Full Template source](../plugins/vietnamese/broken_Template/index.ts)
 
@@ -120,6 +121,9 @@ in milliseconds. `events.handle` answers requests; `events.on` observes `Ready`,
 Cookies, plugin data, settings and document storage have different lifetimes.
 
 ## Networking and source WebView
+
+For source-specific pacing, see [NekoriAPI's `ctx.fetch` rules](https://github.com/Yuneko-dev/NekoriAPI/blob/main/packages/api/README.md#limit-requests-made-with-ctxfetch)
+and the [Template example](../plugins/vietnamese/broken_Template/index.ts).
 
 Pass `ctx.signal` to `ctx.fetch` and `delay`; check `response.ok` before parsing.
 Use `ctx.baseUrl` for the resolved site. [Hako](../plugins/vietnamese/LNHako/index.ts)

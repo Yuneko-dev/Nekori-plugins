@@ -8,17 +8,28 @@ export async function webviewDemo(
   ctx: Context,
   chapter: number,
 ): Promise<string> {
+  const input =
+    chapter === 4 ? String(ctx.settings.webviewUrl ?? '').trim() : '';
+  if (chapter === 4 && !input)
+    return '<p>Nhập URL HTTPS của bạn trong cài đặt “Trang để thử WebView”.</p>';
+  const target = input ? httpsUrl(input) : ctx.baseUrl + '/webview-demo';
   return webview.run(
-    { signal: ctx.signal, timeout: chapter === 3 ? 120_000 : 20_000 },
+    {
+      signal: ctx.signal,
+      timeout: chapter === 3 ? 120_000 : 20_000,
+      // Bài này chỉ cần một origin; chuyển hướng sang origin khác sẽ bị chặn.
+      allowedOrigin: new URL(target).origin,
+      // Giữ user agent mặc định của host; chỉ ghi đè khi website thật yêu cầu.
+    },
     async page => {
       await page.addInitScript(`
       window.templateEarly = { state: document.readyState, body: !!document.body };
     `);
       if (chapter === 4) {
-        const url = String(ctx.settings.webviewUrl ?? '').trim();
-        if (!url)
-          return '<p>Nhập URL HTTPS của bạn trong cài đặt “Trang để thử WebView”.</p>';
-        await page.load(httpsUrl(url), { waitUntil: 'load' });
+        await page.load(target, {
+          waitUntil: 'load',
+          headers: { 'Accept-Language': 'vi' },
+        });
         const result = await page.evaluate(
           `return {title: document.title, url: location.href, length: document.documentElement.outerHTML.length};`,
         );
@@ -35,10 +46,12 @@ export async function webviewDemo(
       <button style="font-size:24px;padding:20px" onclick="window.confirmed=true">Tôi đã thử tương tác</button>
       <script>setTimeout(() => document.querySelector('#content').textContent='Nội dung được tạo sau khi tải trang', 150);</script>
       </body></html>`,
-        { baseURL: ctx.baseUrl + '/webview-demo' },
+        { baseURL: target, waitUntil: 'domcontentloaded' },
       );
       await page.waitFor(
-        `return document.querySelector('#content').textContent.startsWith('Nội dung');`,
+        `return document.querySelector(args.selector).textContent.startsWith(args.prefix);`,
+        { selector: '#content', prefix: 'Nội dung' },
+        { timeout: 5000, interval: 50 },
       );
       if (chapter === 3) {
         await page.show();

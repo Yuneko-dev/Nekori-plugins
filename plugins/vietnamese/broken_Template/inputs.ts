@@ -17,6 +17,14 @@ export const genres = options(books.flatMap(book => book.genres));
 
 const baseSettings: SettingNode[] = [
   {
+    type: T.Switch,
+    key: 'samplePacing',
+    label: 'Giới hạn yêu cầu URL mẫu',
+    defaultValue: false,
+    persistence: Save.Persistent,
+    requiresRestart: true,
+  },
+  {
     type: T.Text,
     key: 'webviewUrl',
     label: 'Trang để thử WebView (URL HTTPS)',
@@ -25,9 +33,10 @@ const baseSettings: SettingNode[] = [
   {
     type: T.Picker,
     key: 'site',
-    label: 'Địa chỉ (khởi động lại để áp dụng)',
+    label: 'Địa chỉ',
     defaultValue: 'main',
     persistence: Save.Persistent,
+    requiresRestart: true,
     options: [
       { label: 'Chính', value: 'main' },
       { label: 'Dự phòng', value: 'mirror' },

@@ -36,6 +36,20 @@ Expect a `single_method` report with a ready novel chapter. `--method` selects
 the **host** operation, and the array holds at most one input object. The SDK
 supplies `ctx`; omit it from JSON. Use `--args '[]'` in Bash for `homepage`.
 
+## Sync Template changes
+
+Edit and test the Git-ignored `plugins/vietnamese/Template` copy. Before committing,
+copy your changes back to the tracked `broken_Template` directory from the repository root.
+
+```sh
+node -e "require('node:fs').cpSync('plugins/vietnamese/Template','plugins/vietnamese/broken_Template',{recursive:true})"
+git diff --no-index -- plugins/vietnamese/broken_Template plugins/vietnamese/Template
+```
+
+The diff should be empty. If you removed a file, remove its stale copy from
+`broken_Template` too. Review and stage only the tracked sample. A clean checkout
+excludes the sample from the catalog because discovery skips `broken_` folders.
+
 ## Write an offline plugin
 
 Create `plugins/english/Hello/`, copy

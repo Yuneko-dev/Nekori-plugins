@@ -227,6 +227,11 @@ export function InputFields({ definitions, ...props }: Props) {
     return (
       <div key={'field:' + field.key} className="space-y-1">
         <Field field={field} {...props} />
+        {props.kind === 'setting' && field.requiresRestart && (
+          <p className="text-xs text-muted-foreground">
+            Restart the app to apply changes
+          </p>
+        )}
         {field.persistence &&
           field.persistence !== SettingPersistence.Persistent && (
             <p className="text-xs text-muted-foreground">

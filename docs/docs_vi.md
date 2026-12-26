@@ -1,6 +1,7 @@
 # Viết plugin V3 cho Nekori
 
 [English](docs.md) · [Cài môi trường](../README.md#development) ·
+[Hướng dẫn viết plugin NekoriAPI V3](https://github.com/Yuneko-dev/NekoriAPI/blob/main/packages/api/README.md#author-a-v3-plugin) ·
 [Ví dụ hoàn chỉnh chạy ngoại tuyến](quickstart.md#write-an-offline-plugin) ·
 [Bài thực hành bằng tiếng Việt](../plugins/vietnamese/broken_Template/README.md)
 
@@ -16,8 +17,9 @@ tải Electron.
 
 Kiểm tra `plugins/vietnamese/` trước. Nếu đã có thư mục `Template`, bỏ qua lệnh
 `node -e` bên dưới. Nếu mẫu có tiền tố `broken_`, công cụ build bỏ qua nó. Chép
-thư mục một lần để chạy các ví dụ `template.id`. Sau khi thử, chỉ chuyển bản sao
-bạn vừa tạo ra ngoài `plugins/` trước khi build danh mục phát hành.
+thư mục một lần để chạy các ví dụ `template.id`. Sửa và thử trong `Template`,
+rồi [đồng bộ về `broken_Template`](quickstart.md#sync-template-changes) trước khi commit.
+Khi build danh mục phát hành trên máy, chuyển `Template` ra ngoài `plugins/`.
 
 ```sh
 npm run check:pins
@@ -143,6 +145,9 @@ Dùng `ctx.storage.get`, `set`, `delete`, `getAllKeys` cho dữ liệu riêng c�
 kho dữ liệu, cài đặt và bộ nhớ của trang web có vòng đời riêng.
 
 ## Mạng và WebView của nguồn
+
+Để giới hạn tần suất theo nguồn, xem [quy tắc `ctx.fetch` của NekoriAPI](https://github.com/Yuneko-dev/NekoriAPI/blob/main/packages/api/README.md#limit-requests-made-with-ctxfetch)
+và [ví dụ trong Template](../plugins/vietnamese/broken_Template/index.ts).
 
 Truyền `ctx.signal` cho `ctx.fetch` và `delay`. Kiểm tra `response.ok` trước khi
 đọc kết quả. Dùng `ctx.baseUrl` đã chọn như trong [Hako](../plugins/vietnamese/LNHako/index.ts).

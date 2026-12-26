@@ -164,12 +164,31 @@ assert.deepEqual(visibleGroupOptions(options, [], '  '), options);
 assert.deepEqual(visibleGroupOptions(options, [], 'no match'), []);
 
 const settings = [
-  field(T.Text, 'visible', { persistence: SettingPersistence.Session }),
-  field(T.Switch, false, { persistence: SettingPersistence.UntilUpdate }),
+  {
+    type: T.Group,
+    label: 'Nested settings',
+    children: [
+      field(T.Text, 'visible', {
+        persistence: SettingPersistence.UntilUpdate,
+        requiresRestart: true,
+      }),
+    ],
+  },
+  field(T.Switch, false, { persistence: SettingPersistence.Session }),
 ];
 const rendered = render('setting', settings, resolveValues(settings, {}));
 assert.match(rendered, /This session only/);
 assert.match(rendered, /Until plugin update/);
+assert.equal(rendered.match(/Restart the app to apply changes/g)?.length, 1);
+assert.doesNotMatch(
+  render('filter', settings, resolveValues(settings, {})),
+  /Restart the app to apply changes/,
+);
+const noRestart = [field(T.Text, '', { requiresRestart: false })];
+assert.doesNotMatch(
+  render('setting', noRestart, resolveValues(noRestart, {})),
+  /Restart the app to apply changes/,
+);
 assert.deepEqual(
   addMultiTextValues(
     ['Action'],

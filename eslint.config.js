@@ -169,6 +169,15 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-definitions': ['error', 'type'],
       'no-case-declarations': 'warn',
       'no-undef': 'error',
+      'no-restricted-syntax': [
+        'warn',
+        {
+          selector:
+            "CallExpression[callee.name='fetch'], CallExpression[callee.object.name='globalThis'][callee.property.name='fetch']",
+          message:
+            'Use ctx.fetch for operation cancellation and plugin rate limits.',
+        },
+      ],
       'custom/approved-imports': 'error',
       'custom/deprecated-imports': 'warn',
     },

@@ -1,14 +1,17 @@
 import {
   ChapterLayout,
   ChapterState,
+  checkResponse,
   ContentType,
   ContentWarning,
   type Context,
+  createPluginError,
   definePlugin,
   delay,
   HomepageType,
   NekoriEvents,
   OutputTarget,
+  PluginError,
   WorkStatus,
 } from '@nekori/api/plugin';
 import {
@@ -19,6 +22,7 @@ import {
 } from '@nekori/cookie';
 
 import { authors, filters, genres, settings, shelfFilters } from './inputs';
+import { sdkExamples } from './sdk-examples';
 import {
   books,
   chapters,
@@ -65,8 +69,13 @@ async function sample(ctx: Context) {
       },
     },
   );
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return response.text();
+  checkResponse(response, { notFoundCode: PluginError.ChapterNotFound });
+  const text = await response.text();
+  if (!text.trim())
+    throw createPluginError(PluginError.EmptyContent, {
+      message: 'URL mẫu không trả về văn bản để đọc.',
+    });
+  return text;
 }
 
 function cover(ctx: Context) {
@@ -91,12 +100,14 @@ async function cookieExample() {
       : 'Không đọc lại được cookie mẫu.';
   } finally {
     await setFromResponse(mediaOrigin, name + '=; Path=/; Max-Age=0; Secure');
+    await flush();
   }
 }
 
 async function activity(ctx: Context, path: string) {
   const last = ctx.storage.get('lastRead', true);
   const lines = [
+    ...(await sdkExamples(ctx.signal)),
     'Địa chỉ hiện tại: ' + ctx.baseUrl,
     'Core API: ' + ctx.core.version,
     'Ready: ' + String(ctx.storage.get('readyCount') ?? 0) + ' lần.',
@@ -139,6 +150,18 @@ export default definePlugin(
     async getSettings({ savedSettings, signal }) {
       if (savedSettings.slow) await delay(300, signal);
       return settings(savedSettings);
+    },
+    rateLimits({ settings }) {
+      if (!settings.samplePacing) return [];
+      // Khớp cả URL thử do người dùng nhập trong phiên sau khi nạp plugin.
+      return [
+        {
+          permits: 2,
+          periodMs: 1000,
+          intervalMs: 250,
+          match: url => url.pathname === '/sample.txt',
+        },
+      ];
     },
     async resolveBaseUrl({ defaultUrl, settings }) {
       // Gọi một lần khi nạp thành công, không đổi địa chỉ giữa phiên.
@@ -190,12 +213,18 @@ export default definePlugin(
         title: book.title,
         contentType: book.contentType,
         ...(image ? { cover: image } : {}),
-        ...(image ? { banner: image } : {}),
+        // null xoá banner cũ khi người dùng bỏ URL; không bỏ sót trường này.
+        banner: image ?? null,
         authors: [book.author],
         artists: ['Minh'],
         alternativeNames: ['Thư viện mẫu · ' + book.title],
         genres: book.genres,
-        status: WorkStatus.Completed,
+        ...(book.layout === ChapterLayout.Volume
+          ? {
+              status: WorkStatus.Unknown,
+              statusLabel: 'Ngoại truyện không định kỳ',
+            }
+          : { status: WorkStatus.Completed }),
         ratingOutOfFive: book.rating,
         summary: ctx.settings.tips
           ? 'Thử bộ lọc, chuyển tập và đổi màu trong Cài đặt. Màu của tác phẩm: ' +
@@ -218,13 +247,18 @@ export default definePlugin(
       const book = findBook(path);
       const row = chapters(book, cover(ctx))[page - 1];
       if (book.layout !== ChapterLayout.Paged || !row)
-        throw new Error('Trang chương không hợp lệ');
+        throw createPluginError(PluginError.NotFound, {
+          message: 'Trang chương không hợp lệ.',
+        });
       return { chapters: [row] };
     },
     async chapter({ ctx, path, work }) {
       const book = findBook(work);
       const row = chapters(book).find(chapter => chapter.path === path);
-      if (!row) throw new Error('Chương không thuộc tác phẩm này');
+      if (!row)
+        throw createPluginError(PluginError.ChapterNotFound, {
+          message: 'Chương không thuộc tác phẩm này.',
+        });
       const state = ChapterState.Ready;
       const contentType = row.contentType;
       if (book.path === '/library/webview') {
@@ -256,6 +290,15 @@ export default definePlugin(
           ].join(''),
         };
       }
+      if (book.layout === ChapterLayout.Paged && row.number === 3) {
+        return {
+          state,
+          contentType,
+          noCache: true,
+          noPrefetch: true,
+          html: await activity(ctx, path),
+        };
+      }
       if (
         contentType === ContentType.Image ||
         contentType === ContentType.Mixed
@@ -271,15 +314,6 @@ export default definePlugin(
           html,
           noCache: contentType === ContentType.Image,
           noPrefetch: contentType === ContentType.Mixed,
-        };
-      }
-      if (book.layout === ChapterLayout.Paged && row.number === 3) {
-        return {
-          state,
-          contentType,
-          noCache: true,
-          noPrefetch: true,
-          html: await activity(ctx, path),
         };
       }
       // Đây chỉ là minh hoạ ô Password + checkpoint, không phải xác thực.

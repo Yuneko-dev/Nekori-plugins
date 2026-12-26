@@ -7,6 +7,7 @@ import { PluginErrorAlert } from '@/components/plugin-error-alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Tooltip,
@@ -69,25 +70,17 @@ export default function ParseChapterSection() {
     }
   };
 
-  useEffect(() => {
+  const updatePaths = (work: string, chapter: string) => {
     requestGenRef.current += 1;
+    setWorkPath(work);
+    setChapterPath(chapter);
     setChapterContent(null);
-    setWorkPath('');
-    setChapterPath('');
     setChapterTitle('');
     setFetchError(null);
     setLoading(false);
-  }, [plugin]);
-
-  const fetchChapter = async () => {
-    await fetchChapterByPath(chapterPath);
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && chapterPath.trim()) {
-      fetchChapter();
-    }
-  };
+  useEffect(() => updatePaths('', ''), [plugin]);
 
   const copyToClipboard = (text?: string, label?: string) => {
     if (text) {
@@ -176,14 +169,14 @@ export default function ParseChapterSection() {
   return (
     <div className="space-y-6">
       <Card className="p-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between">
           <div className="flex-1">
             <h2 className="text-xl font-semibold text-foreground">
               Parse Chapter
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
               {plugin
-                ? 'Enter a chapter path to fetch content'
+                ? 'Use the exact chapter path returned by the plugin. Include the novel’s work path if the plugin needs it.'
                 : 'Select a plugin to parse chapters'}
             </p>
             {plugin &&
@@ -207,45 +200,44 @@ export default function ParseChapterSection() {
           </div>
         </div>
 
-        <div className="flex gap-3 mb-6">
-          <Input
-            aria-label="Work path"
-            placeholder="Work path (raw)"
-            value={workPath}
-            disabled={!plugin}
-            onChange={e => {
-              ++requestGenRef.current;
-              setWorkPath(e.target.value);
-              setChapterContent(null);
-              setLoading(false);
-              setFetchError(null);
-              setChapterTitle('');
-            }}
-          />
-          <Input
-            placeholder="Chapter path (raw)"
-            aria-label="Chapter path"
-            value={chapterPath}
-            onChange={e => {
-              ++requestGenRef.current;
-              setChapterPath(e.target.value);
-              setChapterContent(null);
-              setFetchError(null);
-              setLoading(false);
-              // The stored title belongs to the chapter we navigated from.
-              setChapterTitle('');
-            }}
-            onKeyPress={handleKeyPress}
-            className="flex-1"
-            disabled={!plugin}
-          />
-          <Button
-            onClick={fetchChapter}
-            disabled={!plugin || !chapterPath.trim() || loading}
-          >
-            {loading ? 'Fetching...' : 'Fetch'}
-          </Button>
-        </div>
+        <form
+          className="space-y-4"
+          onSubmit={e => {
+            e.preventDefault();
+            if (!loading) void fetchChapterByPath(chapterPath);
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="work-path">Work path</Label>
+            <Input
+              id="work-path"
+              placeholder="e.g. /library/sky"
+              value={workPath}
+              disabled={!plugin}
+              onChange={e => updatePaths(e.target.value, chapterPath)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="chapter-path">Chapter path *</Label>
+            <div className="flex gap-3">
+              <Input
+                id="chapter-path"
+                required
+                placeholder="e.g. /library/sky/1"
+                value={chapterPath}
+                onChange={e => updatePaths(workPath, e.target.value)}
+                className="flex-1"
+                disabled={!plugin}
+              />
+              <Button
+                type="submit"
+                disabled={!plugin || !chapterPath.trim() || loading}
+              >
+                {loading ? 'Fetching...' : 'Fetch'}
+              </Button>
+            </div>
+          </div>
+        </form>
 
         <PluginErrorAlert error={fetchError} className="mb-6" />
 
@@ -283,22 +275,22 @@ export default function ParseChapterSection() {
             </h3>
             <p className="text-sm text-muted-foreground max-w-md">
               {plugin
-                ? 'Enter a chapter path in the field above and click "Fetch" to load the chapter content.'
+                ? 'Click "Fetch" or press Enter to load the chapter. Opening a chapter from Parse Novel fills in both paths and loads it automatically.'
                 : 'Please select a plugin from the sidebar to get started.'}
             </p>
           </div>
         ) : hasChapterContent ? (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-auto">
                 <h3 className="text-lg font-semibold text-foreground">
                   Chapter Content
                 </h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <p className="text-sm text-muted-foreground mt-1 [overflow-wrap:anywhere]">
                   {chapterPath}
                 </p>
               </div>
-              <div className="flex gap-2 items-center">
+              <div className="flex flex-wrap gap-2 items-center">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -307,7 +299,7 @@ export default function ParseChapterSection() {
                       onClick={() => void openPreview()}
                     >
                       <ExternalLink className="w-4 h-4" />
-                      Mở Preview
+                      Open Preview
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
@@ -392,13 +384,7 @@ export default function ParseChapterSection() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setChapterContent(null);
-                  setFetchError(null);
-                  setChapterPath('');
-                  setWorkPath('');
-                  setChapterTitle('');
-                }}
+                onClick={() => updatePaths('', '')}
               >
                 Clear
               </Button>

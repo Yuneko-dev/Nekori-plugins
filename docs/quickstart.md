@@ -22,6 +22,12 @@ open **Bầu trời tháng tư**, and preview chapter 1. The **Ghi chú** button
 the reader assets. Chapter 2 returns a checkpoint until you set the sample code
 `V3` in the same source session. No site account or remote URL is needed.
 
+In **Parse Chapter**, enter `/library/sky` in **Work path** and `/library/sky/1` in
+**Chapter path**, then click **Fetch** or press Enter. Use the exact paths the
+plugin returns. **Chapter path** is required. Template also needs **Work path**
+to identify the novel. Opening a chapter from **Parse Novel** fills both fields
+and loads the chapter automatically.
+
 To check a single operation without navigating the UI, save this as `args.json`:
 
 ```json

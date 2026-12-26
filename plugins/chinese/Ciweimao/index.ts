@@ -185,298 +185,301 @@ function requestDelayMs(value: unknown): number {
   return Math.min(MAX_REQUEST_DELAY_MS, Math.max(0, Math.floor(numeric)));
 }
 
-class Ciweimao {
-  constructor(private readonly ctx: Context) {}
-
-  private async fetchDocument(url: string) {
-    const response = await this.ctx.fetch(url, { signal: this.ctx.signal });
-    if (!response.ok) {
-      throw new Error(`Ciweimao request failed: HTTP ${response.status}`);
-    }
-
-    const html = await response.text();
-    if (
-      html.includes('J_ManMachineVerify') ||
-      html.includes('man_machine_verify')
-    ) {
-      throw new Error(
-        'Ciweimao requires a CAPTCHA for this page. Complete the verification in a browser and try again.',
-      );
-    }
-
-    return loadCheerio(html);
+async function fetchDocument(ctx: Context, url: string) {
+  const response = await ctx.fetch(url, { signal: ctx.signal });
+  if (!response.ok) {
+    throw new Error(`Ciweimao request failed: HTTP ${response.status}`);
   }
 
-  private parseNovels($: ReturnType<typeof loadCheerio>): Work[] {
-    const novels: Work[] = [];
-    const seen = new Set<string>();
-
-    $(
-      '.book-list-table tr, li[data-book-id], .book-item, .booklist > li, .recommend-list > li, .book-list > li',
-    ).each((_, element) => {
-      const $item = $(element);
-      const $link = $item.find('a[href*="/book/"]').first();
-      const href = $link.attr('href');
-      if (!href) return;
-
-      const path = new URL(href, this.ctx.baseUrl).pathname;
-      if (!/^\/book\/\d+\/?$/.test(path) || seen.has(path)) return;
-
-      const $image = $item.find('img').first();
-      const name =
-        $item.find('.name a').first().text().trim() ||
-        $item.find('.info h3').contents().first().text().trim() ||
-        $item.find('h3').first().text().trim() ||
-        $image.attr('alt')?.trim() ||
-        $link.attr('title')?.trim() ||
-        $link.text().trim();
-      if (!name) return;
-
-      const rawCover =
-        $image.attr('data-original') ||
-        $image.attr('data-src') ||
-        $image.attr('src');
-      const cover =
-        rawCover && !rawCover.includes('/resources/images/cover.jpg')
-          ? new URL(rawCover, this.ctx.baseUrl).href
-          : undefined;
-
-      seen.add(path);
-      novels.push({ title: name, path, cover });
-    });
-
-    return novels;
-  }
-
-  async fetchListingPage(
-    pageNo: number,
-    filters: Values,
-    query: string,
-    latest: boolean,
-  ): Promise<Work[]> {
-    const searchTerm = query || String(filters.keyword || '').trim();
-    const tagIds = new Set([
-      ...((filters.ipTags as readonly string[] | undefined) || []),
-      ...((filters.attributeTags as readonly string[] | undefined) || []),
-    ]);
-    const [categoryType = '0', categoryId = '0'] = (
-      (filters.category as string) || '0-0'
-    ).split('-');
-
-    const facets: string[] = [];
-    for (const tagId of tagIds) {
-      const label = TAG_LABELS.get(tagId);
-      if (!label) {
-        throw new Error(`Unknown Ciweimao tag ID: ${tagId}`);
-      }
-      facets.push(label);
-    }
-
-    const filterPath = [
-      categoryType,
-      categoryId,
-      (filters.sort as string) || (latest ? 'uptime' : '0'),
-      (filters.updateTime as string) || '0',
-      (filters.wordCount as string) || '0',
-      (filters.status as string) || '0',
-    ].join('-');
-    const facetPath = encodeURIComponent(facets.join('-') || '全部');
-    const route = `/get-search-book-list/${filterPath}/${facetPath}/${encodeURIComponent(searchTerm)}/${pageNo}`;
-    const $ = await this.fetchDocument(new URL(route, this.ctx.baseUrl).href);
-    return this.parseNovels($);
-  }
-
-  async details(novelPath: string): Promise<Details> {
-    const path = new URL(novelPath, this.ctx.baseUrl).pathname;
-    const bookId = path.match(/^\/book\/(\d+)\/?$/)?.[1];
-    if (!bookId) {
-      throw new Error(`Invalid Ciweimao book path: ${novelPath}`);
-    }
-
-    const $ = await this.fetchDocument(`${this.ctx.baseUrl}/book/${bookId}`);
-    const $title = $('.book-info h1.book, .book-info h1.title').first();
-    const name =
-      $title.contents().first().text().trim() ||
-      $('meta[name="name"]').attr('content')?.trim() ||
-      $('title').text().split('最新章节')[0].trim();
-    if (!name) {
-      throw new Error('Ciweimao book title was not found.');
-    }
-
-    const info = $('.book-info .info');
-    const authorLine =
-      info.find('.author').text().trim() || $title.find('span').text().trim();
-    const author =
-      $title.find('span a').first().text().trim() ||
-      authorLine.split(/\s+著/)[0]?.trim() ||
-      undefined;
-    const summary =
-      $('.book-desc .desc-cnt, .book-intro-cnt .book-desc').text().trim() ||
-      undefined;
-    const coverUrl =
-      $('.book-info .cover img').attr('data-original') ||
-      $('.book-info .cover img').attr('data-src') ||
-      $('img')
-        .filter((_, element) => $(element).attr('alt')?.trim() === name)
-        .first()
-        .attr('data-original') ||
-      $('meta[property="og:image"]').attr('content');
-    const cover =
-      coverUrl && !coverUrl.includes('/resources/images/cover.jpg')
-        ? new URL(coverUrl, this.ctx.baseUrl).href
-        : undefined;
-    const intro = info.find('.intro').text() || $('.book-info').text();
-    const status = intro.includes('已完结')
-      ? WorkStatus.Completed
-      : WorkStatus.Ongoing;
-
-    const $chapters =
-      $('#J_ReadAll').length > 0
-        ? await this.fetchDocument(
-            `${this.ctx.baseUrl}/chapter/get_chapter_list_in_chapter_detail?book_id=${bookId}&chapter_id=0&orderby=0`,
-          )
-        : $;
-
-    const chapters: Chapter[] = [];
-    const chapterPaths = new Set<string>();
-    $chapters(
-      '.catalogue-list a[href*="/chapter/"], .book-chapter-box a[href*="/chapter/"]',
-    ).each((index, element) => {
-      const $link = $chapters(element);
-      const href = $link.attr('href');
-      const chapterId = href?.match(/\/chapter\/(\d+)/)?.[1];
-      const rawName = $link.text().trim();
-      if (!chapterId || !rawName) return;
-
-      const chapterPath = `/chapter/${chapterId}`;
-      if (chapterPaths.has(chapterPath)) return;
-      chapterPaths.add(chapterPath);
-
-      const isLocked = $link.find('.icon-lock').length > 0;
-      const chapterName = isLocked ? `🔒 ${rawName}` : rawName;
-      const number = rawName.match(/第\s*(\d+)\s*章/);
-      chapters.push({
-        title: chapterName,
-        path: chapterPath,
-        number: number ? Number(number[1]) : index + 1,
-      });
-    });
-
-    return {
-      layout: ChapterLayout.Flat,
-      title: name,
-      path: `/book/${bookId}`,
-      cover,
-      authors: author ? [author] : [],
-      summary,
-      status,
-      genres: authorLine
-        .split('/')
-        .slice(1, 2)
-        .map(part => part.trim())
-        .filter(Boolean),
-      chapters,
-    };
-  }
-
-  async chapter(chapterPath: string): Promise<ChapterResult> {
-    const chapterId = chapterPath.match(/\/chapter\/(\d+)/)?.[1];
-    if (!chapterId) {
-      throw new Error(`Invalid Ciweimao chapter path: ${chapterPath}`);
-    }
-
-    let lastError: unknown;
-    for (const host of ['mip', 'wap']) {
-      try {
-        const $ = await this.fetchDocument(
-          `https://${host}.ciweimao.com/chapter/${chapterId}`,
-        );
-        const content = this.parseChapterContent($);
-        if (content) return content;
-      } catch (error) {
-        if (this.ctx.signal.aborted) throw error;
-        lastError = error;
-      }
-    }
-
-    if (lastError) throw lastError;
+  const html = await response.text();
+  if (
+    html.includes('J_ManMachineVerify') ||
+    html.includes('man_machine_verify')
+  ) {
     throw new Error(
-      'Ciweimao chapter content was not found. It may be unavailable or require access on the site.',
+      'Ciweimao requires a CAPTCHA for this page. Complete the verification in a browser and try again.',
     );
   }
 
-  private parseChapterContent(
-    $: ReturnType<typeof loadCheerio>,
-  ): ChapterResult | undefined {
-    const $content = $('#J_BookRead');
-    if (!$content.length) return undefined;
+  return loadCheerio(html);
+}
 
-    $content.find('script, style, .num-link').remove();
-    $content.find('span').each((_, element) => {
-      const $element = $(element);
-      if ($element.find('img').length > 0) {
-        $element.replaceWith($element.contents());
-      } else {
-        $element.remove();
-      }
+function parseNovels(ctx: Context, $: ReturnType<typeof loadCheerio>): Work[] {
+  const novels: Work[] = [];
+  const seen = new Set<string>();
+
+  $(
+    '.book-list-table tr, li[data-book-id], .book-item, .booklist > li, .recommend-list > li, .book-list > li',
+  ).each((_, element) => {
+    const $item = $(element);
+    const $link = $item.find('a[href*="/book/"]').first();
+    const href = $link.attr('href');
+    if (!href) return;
+
+    const path = new URL(href, ctx.baseUrl).pathname;
+    if (!/^\/book\/\d+\/?$/.test(path) || seen.has(path)) return;
+
+    const $image = $item.find('img').first();
+    const name =
+      $item.find('.name a').first().text().trim() ||
+      $item.find('.info h3').contents().first().text().trim() ||
+      $item.find('h3').first().text().trim() ||
+      $image.attr('alt')?.trim() ||
+      $link.attr('title')?.trim() ||
+      $link.text().trim();
+    if (!name) return;
+
+    const rawCover =
+      $image.attr('data-original') ||
+      $image.attr('data-src') ||
+      $image.attr('src');
+    const cover =
+      rawCover && !rawCover.includes('/resources/images/cover.jpg')
+        ? new URL(rawCover, ctx.baseUrl).href
+        : undefined;
+
+    seen.add(path);
+    novels.push({ title: name, path, cover });
+  });
+
+  return novels;
+}
+
+async function fetchListingPage(
+  ctx: Context,
+  pageNo: number,
+  filters: Values,
+  query: string,
+  latest: boolean,
+): Promise<Work[]> {
+  const searchTerm = query || String(filters.keyword || '').trim();
+  const tagIds = new Set([
+    ...((filters.ipTags as readonly string[] | undefined) || []),
+    ...((filters.attributeTags as readonly string[] | undefined) || []),
+  ]);
+  const [categoryType = '0', categoryId = '0'] = (
+    (filters.category as string) || '0-0'
+  ).split('-');
+
+  const facets: string[] = [];
+  for (const tagId of tagIds) {
+    const label = TAG_LABELS.get(tagId);
+    if (!label) {
+      throw new Error(`Unknown Ciweimao tag ID: ${tagId}`);
+    }
+    facets.push(label);
+  }
+
+  const filterPath = [
+    categoryType,
+    categoryId,
+    (filters.sort as string) || (latest ? 'uptime' : '0'),
+    (filters.updateTime as string) || '0',
+    (filters.wordCount as string) || '0',
+    (filters.status as string) || '0',
+  ].join('-');
+  const facetPath = encodeURIComponent(facets.join('-') || '全部');
+  const route = `/get-search-book-list/${filterPath}/${facetPath}/${encodeURIComponent(searchTerm)}/${pageNo}`;
+  const $ = await fetchDocument(ctx, new URL(route, ctx.baseUrl).href);
+  return parseNovels(ctx, $);
+}
+
+async function details(ctx: Context, novelPath: string): Promise<Details> {
+  const path = new URL(novelPath, ctx.baseUrl).pathname;
+  const bookId = path.match(/^\/book\/(\d+)\/?$/)?.[1];
+  if (!bookId) {
+    throw new Error(`Invalid Ciweimao book path: ${novelPath}`);
+  }
+
+  const $ = await fetchDocument(ctx, `${ctx.baseUrl}/book/${bookId}`);
+  const $title = $('.book-info h1.book, .book-info h1.title').first();
+  const name =
+    $title.contents().first().text().trim() ||
+    $('meta[name="name"]').attr('content')?.trim() ||
+    $('title').text().split('最新章节')[0].trim();
+  if (!name) {
+    throw new Error('Ciweimao book title was not found.');
+  }
+
+  const info = $('.book-info .info');
+  const authorLine =
+    info.find('.author').text().trim() || $title.find('span').text().trim();
+  const author =
+    $title.find('span a').first().text().trim() ||
+    authorLine.split(/\s+著/)[0]?.trim() ||
+    undefined;
+  const summary =
+    $('.book-desc .desc-cnt, .book-intro-cnt .book-desc').text().trim() ||
+    undefined;
+  const coverUrl =
+    $('.book-info .cover img').attr('data-original') ||
+    $('.book-info .cover img').attr('data-src') ||
+    $('img')
+      .filter((_, element) => $(element).attr('alt')?.trim() === name)
+      .first()
+      .attr('data-original') ||
+    $('meta[property="og:image"]').attr('content');
+  const cover =
+    coverUrl && !coverUrl.includes('/resources/images/cover.jpg')
+      ? new URL(coverUrl, ctx.baseUrl).href
+      : undefined;
+  const intro = info.find('.intro').text() || $('.book-info').text();
+  const status = intro.includes('已完结')
+    ? WorkStatus.Completed
+    : WorkStatus.Ongoing;
+
+  const $chapters =
+    $('#J_ReadAll').length > 0
+      ? await fetchDocument(
+          ctx,
+          `${ctx.baseUrl}/chapter/get_chapter_list_in_chapter_detail?book_id=${bookId}&chapter_id=0&orderby=0`,
+        )
+      : $;
+
+  const chapters: Chapter[] = [];
+  const chapterPaths = new Set<string>();
+  $chapters(
+    '.catalogue-list a[href*="/chapter/"], .book-chapter-box a[href*="/chapter/"]',
+  ).each((index, element) => {
+    const $link = $chapters(element);
+    const href = $link.attr('href');
+    const chapterId = href?.match(/\/chapter\/(\d+)/)?.[1];
+    const rawName = $link.text().trim();
+    if (!chapterId || !rawName) return;
+
+    const chapterPath = `/chapter/${chapterId}`;
+    if (chapterPaths.has(chapterPath)) return;
+    chapterPaths.add(chapterPath);
+
+    const isLocked = $link.find('.icon-lock').length > 0;
+    const chapterName = isLocked ? `🔒 ${rawName}` : rawName;
+    const number = rawName.match(/第\s*(\d+)\s*章/);
+    chapters.push({
+      title: chapterName,
+      path: chapterPath,
+      number: number ? Number(number[1]) : index + 1,
     });
+  });
 
-    $content.find('img').each((_, element) => {
-      const $image = $(element);
-      const imageSource = [
-        $image.attr('data-original'),
-        $image.attr('data-src'),
-        $image.attr('data-lazy-src'),
-        $image.attr('data-echo'),
-        $image.attr('src'),
-        $image.attr('data-srcset')?.split(',')[0]?.trim().split(/\s+/)[0],
-      ].find(
-        source =>
-          source &&
-          !/^data:image\/(?:gif|png);base64,/i.test(source) &&
-          source !== 'about:blank',
+  return {
+    layout: ChapterLayout.Flat,
+    title: name,
+    path: `/book/${bookId}`,
+    cover,
+    authors: author ? [author] : [],
+    summary,
+    status,
+    genres: authorLine
+      .split('/')
+      .slice(1, 2)
+      .map(part => part.trim())
+      .filter(Boolean),
+    chapters,
+  };
+}
+
+async function chapter(
+  ctx: Context,
+  chapterPath: string,
+): Promise<ChapterResult> {
+  const chapterId = chapterPath.match(/\/chapter\/(\d+)/)?.[1];
+  if (!chapterId) {
+    throw new Error(`Invalid Ciweimao chapter path: ${chapterPath}`);
+  }
+
+  let lastError: unknown;
+  for (const host of ['mip', 'wap']) {
+    try {
+      const $ = await fetchDocument(
+        ctx,
+        `https://${host}.ciweimao.com/chapter/${chapterId}`,
       );
+      const content = parseChapterContent(ctx, $);
+      if (content) return content;
+    } catch (error) {
+      if (ctx.signal.aborted) throw error;
+      lastError = error;
+    }
+  }
 
-      if (imageSource) {
-        try {
-          const url = new URL(imageSource, this.ctx.baseUrl);
-          if (!/^https?:$/.test(url.protocol)) {
-            $image.remove();
-            return;
-          }
-          $image.attr('src', url.href);
-        } catch {
-          throw new Error(`Invalid Ciweimao chapter image URL: ${imageSource}`);
+  if (lastError) throw lastError;
+  throw new Error(
+    'Ciweimao chapter content was not found. It may be unavailable or require access on the site.',
+  );
+}
+
+function parseChapterContent(
+  ctx: Context,
+  $: ReturnType<typeof loadCheerio>,
+): ChapterResult | undefined {
+  const $content = $('#J_BookRead');
+  if (!$content.length) return undefined;
+
+  $content.find('script, style, .num-link').remove();
+  $content.find('span').each((_, element) => {
+    const $element = $(element);
+    if ($element.find('img').length > 0) {
+      $element.replaceWith($element.contents());
+    } else {
+      $element.remove();
+    }
+  });
+
+  $content.find('img').each((_, element) => {
+    const $image = $(element);
+    const imageSource = [
+      $image.attr('data-original'),
+      $image.attr('data-src'),
+      $image.attr('data-lazy-src'),
+      $image.attr('data-echo'),
+      $image.attr('src'),
+      $image.attr('data-srcset')?.split(',')[0]?.trim().split(/\s+/)[0],
+    ].find(
+      source =>
+        source &&
+        !/^data:image\/(?:gif|png);base64,/i.test(source) &&
+        source !== 'about:blank',
+    );
+
+    if (imageSource) {
+      try {
+        const url = new URL(imageSource, ctx.baseUrl);
+        if (!/^https?:$/.test(url.protocol)) {
+          $image.remove();
+          return;
         }
-      } else {
-        $image.remove();
-        return;
+        $image.attr('src', url.href);
+      } catch {
+        throw new Error(`Invalid Ciweimao chapter image URL: ${imageSource}`);
       }
-      $image.attr('loading', 'lazy');
-    });
+    } else {
+      $image.remove();
+      return;
+    }
+    $image.attr('loading', 'lazy');
+  });
 
-    $content.find('p.chapter').each((_, element) => {
-      const $paragraph = $(element);
-      const firstNode = $paragraph.contents()[0];
-      if (firstNode?.type === 'text') {
-        firstNode.data = firstNode.data.replace(/^[\s\u3000]+/, '');
-      }
-    });
+  $content.find('p.chapter').each((_, element) => {
+    const $paragraph = $(element);
+    const firstNode = $paragraph.contents()[0];
+    if (firstNode?.type === 'text') {
+      firstNode.data = firstNode.data.replace(/^[\s\u3000]+/, '');
+    }
+  });
 
-    const hasImages = $content.find('img[src]').length > 0;
-    const hasText = Boolean($content.text().trim());
-    if (!hasText && !hasImages) return undefined;
+  const hasImages = $content.find('img[src]').length > 0;
+  const hasText = Boolean($content.text().trim());
+  if (!hasText && !hasImages) return undefined;
 
-    return {
-      state: ChapterState.Ready,
-      contentType: ContentType.Novel,
-      html: $content.html() || '',
-    };
-  }
+  return {
+    state: ChapterState.Ready,
+    contentType: ContentType.Novel,
+    html: $content.html() || '',
+  };
+}
 
-  resolveUrl(path: string): string {
-    return new URL(path, this.ctx.baseUrl).href;
-  }
+function resolveUrl(ctx: Context, path: string): string {
+  return new URL(path, ctx.baseUrl).href;
 }
 
 async function listing(
@@ -486,7 +489,8 @@ async function listing(
   query = '',
   latest = false,
 ) {
-  const items = await new Ciweimao(ctx).fetchListingPage(
+  const items = await fetchListingPage(
+    ctx,
     page,
     filters,
     query.trim(),
@@ -499,7 +503,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.2',
+    version: '1.1.3',
     baseUrl: 'https://www.ciweimao.com',
     assets: { icon: 'icon.svg' },
     imageRequestInit: {
@@ -510,13 +514,13 @@ export default definePlugin(
       if (delayMs <= 0) return [];
       return [{ permits: 1, periodMs: delayMs }];
     },
-    getSettings: () => [
+    getSettings: ({ savedSettings }) => [
       {
         key: 'ciweimaoRequestDelayMs',
         label:
           'Thời gian chờ giữa các yêu cầu (ms, 0–10000; mặc định 1000; 0 = tắt)',
         type: InputType.Number,
-        defaultValue: DEFAULT_REQUEST_DELAY_MS,
+        defaultValue: requestDelayMs(savedSettings.ciweimaoRequestDelayMs),
         min: 0,
         max: MAX_REQUEST_DELAY_MS,
         step: 1,
@@ -607,10 +611,10 @@ export default definePlugin(
     },
     search: ({ ctx, page, filters, query }) =>
       listing(ctx, page, filters, query),
-    details: ({ ctx, path }) => new Ciweimao(ctx).details(path),
+    details: ({ ctx, path }) => details(ctx, path),
 
-    chapter: ({ ctx, path }) => new Ciweimao(ctx).chapter(path),
-    resolveUrl: ({ ctx, path }) => new Ciweimao(ctx).resolveUrl(path),
+    chapter: ({ ctx, path }) => chapter(ctx, path),
+    resolveUrl: ({ ctx, path }) => resolveUrl(ctx, path),
   },
   events => {
     events.handle(

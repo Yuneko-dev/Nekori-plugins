@@ -178,46 +178,30 @@ const SORT_OPTIONS = [
 const DEFAULT_REQUEST_DELAY_MS = 1000;
 const MAX_REQUEST_DELAY_MS = 10_000;
 
-let ciweimaoRequestQueue: Promise<void> = Promise.resolve();
-let ciweimaoLastRequestAt = 0;
+let requestQueue: Promise<void> = Promise.resolve();
+let lastRequestAt = 0;
 
-async function waitForRequestSlot(
-  delayMs: number,
-  signal: Context['signal'],
-): Promise<void> {
-  let release!: () => void;
-  const turn = new Promise<void>(resolve => {
-    release = resolve;
+async function waitForRequestSlot(ctx: Context): Promise<void> {
+  const raw = ctx.settings.ciweimaoRequestDelayMs;
+  const value = typeof raw === 'string' && !raw.trim() ? NaN : Number(raw);
+  const delayMs = Number.isFinite(value)
+    ? Math.min(MAX_REQUEST_DELAY_MS, Math.max(0, Math.floor(value)))
+    : DEFAULT_REQUEST_DELAY_MS;
+
+  const scheduled = requestQueue.then(async () => {
+    const wait = lastRequestAt + delayMs - Date.now();
+    if (wait > 0) await delay(wait, ctx.signal);
+    lastRequestAt = Date.now();
   });
-  const previous = ciweimaoRequestQueue;
-  ciweimaoRequestQueue = previous.then(() => turn);
-  await previous;
-  try {
-    const wait = Math.max(0, ciweimaoLastRequestAt + delayMs - Date.now());
-    if (wait > 0) await delay(wait, signal);
-    ciweimaoLastRequestAt = Date.now();
-  } finally {
-    release();
-  }
+  requestQueue = scheduled.catch(() => undefined);
+  await scheduled;
 }
 
 class Ciweimao {
   constructor(private readonly ctx: Context) {}
 
-  private getRequestDelayMs(): number {
-    const stored = this.ctx.settings.ciweimaoRequestDelayMs;
-    const value =
-      typeof stored === 'number'
-        ? stored
-        : typeof stored === 'string' && stored.trim()
-          ? Number(stored)
-          : NaN;
-    if (!Number.isFinite(value)) return DEFAULT_REQUEST_DELAY_MS;
-    return Math.min(MAX_REQUEST_DELAY_MS, Math.max(0, Math.floor(value)));
-  }
-
   private async fetchDocument(url: string) {
-    await waitForRequestSlot(this.getRequestDelayMs(), this.ctx.signal);
+    await waitForRequestSlot(this.ctx);
     const response = await this.ctx.fetch(url, { signal: this.ctx.signal });
     if (!response.ok) {
       throw new Error(`Ciweimao request failed: HTTP ${response.status}`);

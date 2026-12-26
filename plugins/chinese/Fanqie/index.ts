@@ -30,8 +30,7 @@ const DEFAULT_READER_RETRY_COUNT = 2;
 const MAX_READER_RETRY_COUNT = 5;
 const DEFAULT_PROXY_RETRY_COUNT = 1;
 const MAX_PROXY_RETRY_COUNT = 3;
-const READER_RETRY_BASE_DELAY_MS = 700;
-const READER_RETRY_STEP_DELAY_MS = 900;
+const READER_RETRY_DELAY_MS = 700;
 const EXPECTED_READER_FONT = 'dc027189e0ba4cd';
 const LIBRARY_PAGE_SIZE = 18;
 const BOOK_INFO_CONCURRENCY = 4;
@@ -375,12 +374,8 @@ class Fanqie {
   private isRetryableProxyError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : '';
     if (/Book ID unavailable|Invalid proxy URL/.test(message)) return false;
-    const httpStatus = message.match(/^HTTP (\d{3})$/)?.[1];
-    if (httpStatus) {
-      const status = Number(httpStatus);
-      return status === 429 || (status >= 500 && status < 600);
-    }
-    return true;
+    const status = Number(message.match(/^HTTP (\d{3})$/)?.[1] || 0);
+    return !status || status === 429 || status >= 500;
   }
 
   private async fetchFromProxy(
@@ -394,7 +389,11 @@ class Fanqie {
     if (!proxies.length) return {};
     const preferred = proxies.indexOf(preferredProxy);
     if (preferred > 0) proxies.unshift(...proxies.splice(preferred, 1));
-    const retryCount = this.getProxyRetryCount();
+    const retryCount = this.getRetryCount(
+      'fanqieProxyRetryCount',
+      DEFAULT_PROXY_RETRY_COUNT,
+      MAX_PROXY_RETRY_COUNT,
+    );
     const errors: string[] = [];
     for (const proxy of proxies) {
       let host = 'Proxy';
@@ -474,39 +473,11 @@ class Fanqie {
     };
   }
 
-  private getNumberSetting(
-    key: string,
-    fallback: number,
-    min: number,
-    max: number,
-  ): number {
-    const stored = this.ctx.settings[key];
-    const value =
-      typeof stored === 'number'
-        ? stored
-        : typeof stored === 'string' && stored.trim()
-          ? Number(stored)
-          : NaN;
+  private getRetryCount(key: string, fallback: number, max: number): number {
+    const raw = this.ctx.settings[key];
+    const value = typeof raw === 'string' && !raw.trim() ? NaN : Number(raw);
     if (!Number.isFinite(value)) return fallback;
-    return Math.min(max, Math.max(min, Math.floor(value)));
-  }
-
-  private getReaderRetryCount(): number {
-    return this.getNumberSetting(
-      'fanqieRetryCount',
-      DEFAULT_READER_RETRY_COUNT,
-      0,
-      MAX_READER_RETRY_COUNT,
-    );
-  }
-
-  private getProxyRetryCount(): number {
-    return this.getNumberSetting(
-      'fanqieProxyRetryCount',
-      DEFAULT_PROXY_RETRY_COUNT,
-      0,
-      MAX_PROXY_RETRY_COUNT,
-    );
+    return Math.min(max, Math.max(0, Math.floor(value)));
   }
 
   private async fetchReaderPage(
@@ -522,14 +493,16 @@ class Fanqie {
     };
     if (cookie) headers.Cookie = cookie;
 
-    const retryCount = this.getReaderRetryCount();
+    const retryCount = this.getRetryCount(
+      'fanqieRetryCount',
+      DEFAULT_READER_RETRY_COUNT,
+      MAX_READER_RETRY_COUNT,
+    );
     let lastHtml = '';
     let lastError: unknown;
     for (let retry = 0; retry <= retryCount; retry += 1) {
       if (retry > 0) {
-        const wait =
-          READER_RETRY_BASE_DELAY_MS + (retry - 1) * READER_RETRY_STEP_DELAY_MS;
-        await delay(wait, this.ctx.signal);
+        await delay(READER_RETRY_DELAY_MS * retry, this.ctx.signal);
       }
       try {
         const response = await this.ctx.fetch(chapterUrl, {

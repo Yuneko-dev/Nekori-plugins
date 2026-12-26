@@ -80,6 +80,7 @@ const CATEGORY_OPTIONS = [
 ] as const;
 
 type UnknownRecord = Record<string, unknown>;
+type WorkPage = { items: Work[]; hasNextPage: boolean };
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null;
@@ -601,8 +602,9 @@ async function browse(
   filters: Values,
   term: string,
   latest: boolean,
-) {
-  if (!Number.isInteger(pageNo) || pageNo < 1) return [];
+): Promise<WorkPage> {
+  if (!Number.isInteger(pageNo) || pageNo < 1)
+    return { items: [], hasNextPage: false };
 
   const keyword = term || String(filters.keyword || '').trim();
   if (keyword) {
@@ -629,7 +631,7 @@ async function browse(
   );
 
   if (payload.code !== 0) {
-    if (pageNo > 1) return [];
+    if (pageNo > 1) return { items: [], hasNextPage: false };
     const message =
       typeof payload.message === 'string' && payload.message
         ? payload.message
@@ -682,16 +684,21 @@ async function browse(
     ),
   );
 
-  return novels;
+  return {
+    items: novels,
+    hasNextPage:
+      typeof data?.has_more === 'boolean' ? data.has_more : novels.length > 0,
+  };
 }
 
 async function searchByTitle(
   ctx: Context,
   searchTerm: string,
   pageNo: number,
-): Promise<Work[]> {
+): Promise<WorkPage> {
   const term = searchTerm.trim();
-  if (!term || !Number.isInteger(pageNo) || pageNo < 1) return [];
+  if (!term || !Number.isInteger(pageNo) || pageNo < 1)
+    return { items: [], hasNextPage: false };
 
   const params = new URLSearchParams({
     device_platform: 'android',
@@ -743,7 +750,11 @@ async function searchByTitle(
     });
   }
 
-  return novels;
+  const hasNextPage =
+    typeof data?.has_more === 'boolean'
+      ? data.has_more
+      : rows.length >= SEARCH_PAGE_SIZE;
+  return { items: novels, hasNextPage };
 }
 
 function formatGenres(
@@ -1162,8 +1173,7 @@ async function listing(
   query = '',
   latest = false,
 ) {
-  const items = await browse(ctx, page, filters, query.trim(), latest);
-  return { items, hasNextPage: items.length > 0 };
+  return browse(ctx, page, filters, query.trim(), latest);
 }
 export default definePlugin(
   {

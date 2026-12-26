@@ -78,16 +78,12 @@ export default definePlugin(
     id: 'ln.hako.vn',
     name: 'Hako Novel',
     assets: { icon: 'icon.png' },
-    version: '1.4.4',
+    version: '1.4.5',
     baseUrl,
-    // Observed on docln.sbs and docln.net: lists cost 2 with a 30-unit cutoff,
-    // while details and chapters cost 1 with a 60-unit cutoff on the same counter.
-    // Charge 4 locally to allow 15 lists OR 60 pages per rolling 120s. Mixed
-    // traffic can still hit Hako's list cutoff. Space starts to avoid edge bursts.
     rateLimits: [
       {
         permits: 60,
-        periodMs: 120_000,
+        periodMs: 125_000,
         intervalMs: 700,
         match: ({ pathname }) =>
           pathname === '/tim-kiem' || pathname === '/tim-kiem-nang-cao' ? 4 : 1,

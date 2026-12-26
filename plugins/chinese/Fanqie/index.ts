@@ -6,6 +6,7 @@ import {
   ContentType,
   type Context,
   definePlugin,
+  delay,
   type Details,
   HomepageType,
   InputType,
@@ -25,6 +26,11 @@ const LEGACY_PROXY_URL = 'https://gofq.52dns.cc';
 const DEFAULT_PROXY_URL =
   'https://wanhoo.duckdns.org:10443/fanqie/api/content?item_id={itemId}&book_id={bookId}';
 const PROXY_TIMEOUT_MS = 12_000;
+const DEFAULT_READER_RETRY_COUNT = 2;
+const MAX_READER_RETRY_COUNT = 5;
+const DEFAULT_PROXY_RETRY_COUNT = 1;
+const MAX_PROXY_RETRY_COUNT = 3;
+const READER_RETRY_DELAY_MS = 700;
 const EXPECTED_READER_FONT = 'dc027189e0ba4cd';
 const LIBRARY_PAGE_SIZE = 18;
 const BOOK_INFO_CONCURRENCY = 4;
@@ -333,14 +339,10 @@ class Fanqie {
     try {
       return await Promise.race([
         (async () => {
-          let response = await this.ctx.fetch(url, {
+          const response = await this.ctx.fetch(url, {
             headers: { Accept: 'application/json, text/plain, */*' },
+            signal: this.ctx.signal,
           });
-          if (response.status >= 500 && response.status < 600) {
-            response = await this.ctx.fetch(url, {
-              headers: { Accept: 'application/json, text/plain, */*' },
-            });
-          }
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const text = await response.text();
           try {
@@ -361,6 +363,21 @@ class Fanqie {
     }
   }
 
+  private proxyErrorReason(error: unknown): string {
+    const message = error instanceof Error ? error.message : '';
+    const reason = message.match(
+      /HTTP \d{3}|Timeout after [\d.]+s|Invalid JSON|Book ID unavailable; refresh the novel details and retry|Invalid proxy URL|(?:net::)?ERR_[A-Z_]+|E(?:NOTFOUND|CONNRESET|CONNREFUSED|TIMEDOUT)/,
+    )?.[0];
+    return reason || 'Network error (DNS/TLS/connection)';
+  }
+
+  private isRetryableProxyError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : '';
+    if (/Book ID unavailable|Invalid proxy URL/.test(message)) return false;
+    const status = Number(message.match(/^HTTP (\d{3})$/)?.[1] || 0);
+    return !status || status === 429 || status >= 500;
+  }
+
   private async fetchFromProxy(
     itemId: string,
     bookId?: string,
@@ -372,28 +389,41 @@ class Fanqie {
     if (!proxies.length) return {};
     const preferred = proxies.indexOf(preferredProxy);
     if (preferred > 0) proxies.unshift(...proxies.splice(preferred, 1));
+    const retryCount = this.getRetryCount(
+      'fanqieProxyRetryCount',
+      DEFAULT_PROXY_RETRY_COUNT,
+      MAX_PROXY_RETRY_COUNT,
+    );
     const errors: string[] = [];
     for (const proxy of proxies) {
       let host = 'Proxy';
       try {
         host = new URL(proxy).host;
         const url = this.buildProxyRequestUrl(proxy, itemId, bookId);
-        const payload = await this.fetchProxyPayload(url);
-        const attempt = this.renderProxyPayload(payload, itemId);
-        if (attempt.result) {
-          preferredProxy = proxy;
-          return attempt;
+        let proxyError = 'Proxy request failed';
+        for (let retry = 0; retry <= retryCount; retry += 1) {
+          try {
+            const payload = await this.fetchProxyPayload(url);
+            const attempt = this.renderProxyPayload(payload, itemId);
+            if (attempt.result) {
+              preferredProxy = proxy;
+              return attempt;
+            }
+            proxyError =
+              attempt.error || 'Proxy returned empty chapter content';
+            break;
+          } catch (error) {
+            if (this.ctx.signal.aborted) throw error;
+            proxyError = this.proxyErrorReason(error);
+            if (retry >= retryCount || !this.isRetryableProxyError(error))
+              break;
+          }
         }
-        errors.push(`${host}: ${attempt.error}`);
+        errors.push(`${host}: ${proxyError}`);
       } catch (error) {
+        if (this.ctx.signal.aborted) throw error;
         // Do not expose URLs/query tokens or cookies from native fetch errors.
-        const message = error instanceof Error ? error.message : '';
-        const reason = message.match(
-          /HTTP \d{3}|Timeout after [\d.]+s|Invalid JSON|Book ID unavailable; refresh the novel details and retry|Invalid proxy URL|(?:net::)?ERR_[A-Z_]+|E(?:NOTFOUND|CONNRESET|CONNREFUSED|TIMEDOUT)/,
-        )?.[0];
-        errors.push(
-          `${host}: ${reason || 'Network error (DNS/TLS/connection)'}`,
-        );
+        errors.push(`${host}: ${this.proxyErrorReason(error)}`);
       }
     }
     return { error: errors.join('; ') };
@@ -445,6 +475,69 @@ class Fanqie {
     };
   }
 
+  private getRetryCount(key: string, fallback: number, max: number): number {
+    const raw = this.ctx.settings[key];
+    const value = typeof raw === 'string' && !raw.trim() ? NaN : Number(raw);
+    if (!Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(0, Math.floor(value)));
+  }
+
+  private async fetchReaderPage(
+    itemId: string,
+    bookId: string | undefined,
+    cookie: string,
+  ): Promise<{ html: string; error?: unknown }> {
+    const chapterUrl = bookId
+      ? `${SITE}/reader/${itemId}?book_id=${bookId}`
+      : `${SITE}/reader/${itemId}`;
+    const headers: Record<string, string> = {
+      Referer: `${SITE}/`,
+    };
+    if (cookie) headers.Cookie = cookie;
+
+    const retryCount = this.getRetryCount(
+      'fanqieRetryCount',
+      DEFAULT_READER_RETRY_COUNT,
+      MAX_READER_RETRY_COUNT,
+    );
+    let lastHtml = '';
+    let lastError: unknown;
+    for (let retry = 0; retry <= retryCount; retry += 1) {
+      if (retry > 0) {
+        await delay(READER_RETRY_DELAY_MS * retry, this.ctx.signal);
+      }
+      try {
+        const response = await this.ctx.fetch(chapterUrl, {
+          headers,
+          signal: this.ctx.signal,
+        });
+        if (!response.ok) {
+          lastHtml = '';
+          lastError = new Error(
+            `Fanqie request failed (${chapterUrl}): HTTP ${response.status}`,
+          );
+          if (
+            response.status < 500 &&
+            response.status !== 408 &&
+            response.status !== 429
+          ) {
+            break;
+          }
+          continue;
+        }
+        lastHtml = await response.text();
+        lastError = undefined;
+        if (extractInitialState(lastHtml)) break;
+      } catch (error) {
+        if (this.ctx.signal.aborted) throw error;
+        lastHtml = '';
+        lastError = error;
+      }
+    }
+
+    return { html: lastHtml, error: lastError };
+  }
+
   private async fetchTextStrict(
     url: string,
     referer = `${SITE}/`,
@@ -456,7 +549,10 @@ class Fanqie {
     if (cookie) {
       headers.Cookie = cookie;
     }
-    const response = await this.ctx.fetch(url, { headers });
+    const response = await this.ctx.fetch(url, {
+      headers,
+      signal: this.ctx.signal,
+    });
     if (!response.ok) {
       throw new Error(
         `Fanqie request failed (${url}): HTTP ${response.status}`,
@@ -908,17 +1004,15 @@ class Fanqie {
       throw new Error(`Invalid Fanqie chapter path: ${chapterPath}`);
     }
 
-    const chapterUrl = `${SITE}/reader/${itemId}`;
     const cookie = this.getCookieHeader();
     let bookId =
       chapterPath.match(/[?&]book_id=(\d+)/)?.[1] || this.extractNovelId(work);
-    let html: string;
-    try {
-      html = await this.fetchTextStrict(chapterUrl, `${SITE}/`, cookie);
-    } catch (error) {
+    const directAttempt = await this.fetchReaderPage(itemId, bookId, cookie);
+    const html = directAttempt.html;
+    if (directAttempt.error && !html) {
       const proxyAttempt = await this.fetchFromProxy(itemId, bookId);
       if (proxyAttempt.result) return proxyAttempt.result;
-      throw error;
+      throw directAttempt.error;
     }
 
     const state = extractInitialState(html);
@@ -1071,7 +1165,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanqienovel.com',
     name: 'Fanqie',
-    version: '1.1.2',
+    version: '1.1.3',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     imageRequestInit: {
@@ -1151,7 +1245,7 @@ export default definePlugin(
       {
         key: 'fanqieProxyUrl',
         label:
-          'Máy chủ nội dung (nhiều URL cách bằng |; hỗ trợ {itemId}, {bookId}; xóa trống để tắt proxy)',
+          'Máy chủ nội dung (Proxy URL; nhiều URL cách nhau bằng |; hỗ trợ {itemId}, {bookId}; để trống để tắt proxy)',
         type: InputType.Text,
         defaultValue: DEFAULT_PROXY_URL,
       },
@@ -1160,6 +1254,24 @@ export default definePlugin(
         label: 'Thời gian chờ mỗi proxy (giây, 2–60; mặc định 12)',
         type: InputType.Text,
         defaultValue: '12',
+      },
+      {
+        key: 'fanqieProxyRetryCount',
+        label: 'Số lần thử lại mỗi proxy (0–3; mặc định 1)',
+        type: InputType.Number,
+        defaultValue: DEFAULT_PROXY_RETRY_COUNT,
+        min: 0,
+        max: MAX_PROXY_RETRY_COUNT,
+        step: 1,
+      },
+      {
+        key: 'fanqieRetryCount',
+        label: 'Số lần thử lại trang chương trực tiếp (0–5; mặc định 2)',
+        type: InputType.Number,
+        defaultValue: DEFAULT_READER_RETRY_COUNT,
+        min: 0,
+        max: MAX_READER_RETRY_COUNT,
+        step: 1,
       },
       {
         key: 'fanqieCookie',

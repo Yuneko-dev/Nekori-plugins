@@ -445,7 +445,7 @@
     "apiVersion": 3,
     "id": "ln.hako.vn",
     "name": "Hako Novel",
-    "version": "1.4.4",
+    "version": "1.4.5",
     "baseUrl": "https://ln.hako.vn",
     "lang": "Tiếng Việt",
     "outputTarget": "js",

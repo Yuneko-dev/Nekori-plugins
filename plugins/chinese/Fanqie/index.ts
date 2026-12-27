@@ -492,8 +492,8 @@ function withChapterSourceNote(
   html: string,
   source: string,
 ): string {
-  if (ctx.settings.fanqieShowChapterSource === false) return html;
-  return `<p>Chương này được tải từ nguồn ${source}</p>${html}`;
+  if (ctx.settings.fanqieShowChapterSource !== true) return html;
+  return `<p>This chapter was loaded from ${source}</p>${html}`;
 }
 
 function getRetryCount(value: unknown, fallback: number, max: number): number {
@@ -1204,7 +1204,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanqienovel.com',
     name: 'Fanqie',
-    version: '1.1.4',
+    version: '1.1.5',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     imageRequestInit: {
@@ -1283,30 +1283,30 @@ export default definePlugin(
     getSettings: ({ savedSettings }) => [
       {
         type: InputType.Group,
-        label: 'Hiển thị chương',
+        label: 'Chapter display',
         children: [
           {
             key: 'fanqieShowChapterSource',
-            label: 'Hiển thị dòng nguồn tải chương ở đầu chương',
+            label: 'Show chapter source note at the start of the chapter',
             type: InputType.Switch,
-            defaultValue: true,
+            defaultValue: false,
           },
         ],
       },
       {
         type: InputType.Group,
-        label: 'Máy chủ proxy',
+        label: 'Proxy servers',
         children: [
           {
             key: 'fanqieProxyUrl',
             label:
-              'URL proxy (mỗi URL một mục; hỗ trợ {itemId}, {bookId}; xóa hết để tắt)',
+              'Proxy URLs (supports {itemId}, {bookId}; clear all to disable)',
             type: InputType.MultiText,
             defaultValue: proxyUrlValues(savedSettings.fanqieProxyUrl),
           },
           {
             key: 'fanqieProxyTimeout',
-            label: 'Thời gian chờ mỗi proxy (giây)',
+            label: 'Proxy timeout (seconds) [2-60]',
             type: InputType.Number,
             defaultValue: proxyTimeoutSeconds(savedSettings.fanqieProxyTimeout),
             min: 2,
@@ -1315,7 +1315,7 @@ export default definePlugin(
           },
           {
             key: 'fanqieProxyRetryCount',
-            label: 'Số lần thử lại mỗi proxy',
+            label: 'Retries per proxy',
             type: InputType.Range,
             defaultValue: getRetryCount(
               savedSettings.fanqieProxyRetryCount,
@@ -1330,11 +1330,11 @@ export default definePlugin(
       },
       {
         type: InputType.Group,
-        label: 'Đọc trực tiếp',
+        label: 'Direct reading',
         children: [
           {
             key: 'fanqieRetryCount',
-            label: 'Số lần thử lại khi tải chương trực tiếp',
+            label: 'Retries when loading a chapter directly',
             type: InputType.Range,
             defaultValue: getRetryCount(
               savedSettings.fanqieRetryCount,
@@ -1347,7 +1347,7 @@ export default definePlugin(
           },
           {
             key: 'fanqieCookie',
-            label: 'Cookie đăng nhập Fanqie SVIP (tùy chọn)',
+            label: 'Fanqie SVIP login cookie (optional)',
             type: InputType.Password,
             defaultValue: '',
           },

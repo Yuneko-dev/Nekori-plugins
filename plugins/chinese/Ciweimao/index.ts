@@ -503,9 +503,8 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.4',
+    version: '1.1.5',
     baseUrl: 'https://www.ciweimao.com',
-    assets: { icon: 'icon.svg' },
     imageRequestInit: {
       headers: { Referer: 'https://www.ciweimao.com/' },
     },

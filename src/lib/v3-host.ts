@@ -1,4 +1,3 @@
-import * as pluginError from '@libs/pluginError';
 import { init, type LoadedSource, type RuntimeMetadata } from '@nekori/api';
 import {
   createStorageBindings,
@@ -10,11 +9,9 @@ import { Parser } from 'htmlparser2';
 import * as markdown from 'node-html-markdown';
 import * as urlencode from 'urlencode';
 
-import * as aes from '@/lib/aes';
-import { bytesToUtf8, isUrlAbsolute, utf8ToBytes } from '@/lib/utils';
 import * as utils from '@/nekori/utils';
 
-import { createFetchHelpers, electronFetch } from './fetch';
+import { electronFetch } from './fetch';
 import { cookieBindings } from './v3-cookies';
 import { electronWebViewBackend } from './webview';
 
@@ -91,18 +88,14 @@ export function createDevHost(store: Persistence = localStorage) {
     storage,
     fetch: electronFetch,
     getUserAgent: utils.getUserAgent,
-    modules: ({ createCookies, fetch }) => ({
-      '@libs/fetch': createFetchHelpers(fetch),
+    modules: ({ createCookies, createCompatibilityModules }) => ({
+      ...createCompatibilityModules(utils),
       cheerio,
       dayjs,
       htmlparser2: { Parser },
       urlencode,
       'node-html-markdown': markdown,
-      '@libs/pluginError': pluginError,
-      '@libs/isAbsoluteUrl': { isUrlAbsolute },
-      '@libs/utils': { bytesToUtf8, utf8ToBytes },
       '@nekori/utils': utils,
-      '@nekori/aes': aes,
       '@nekori/cookie': createCookies(cookieBindings),
     }),
   });

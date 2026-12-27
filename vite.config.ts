@@ -20,7 +20,6 @@ export default defineConfig({
       '@plugins': path.resolve(dirname, './plugins'),
       '@libs': path.resolve(dirname, './src/libs'),
       '@nekori/utils': path.resolve(dirname, './src/nekori/utils.ts'),
-      '@nekori/aes': path.resolve(dirname, './src/nekori/aes.ts'),
     },
   },
 });

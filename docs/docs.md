@@ -13,8 +13,7 @@
 | Host | **`@nekori/api`** provides `init`, runtime handles and catalogue normalization. [Electron](../src/lib/v3-host.ts) supplies networking, storage, cookies, WebView and modules. Android uses its own React Native/Hermes host. Host setup, RPC and `@nekori/api/react-native` bindings do not belong in plugin code. |
 | Reader document | [NekoriReader](https://github.com/Yuneko-dev/NekoriReader) owns `window.nekori`, DOM and playback. `webview/index.ts` runs here, separate from the source. |
 
-This repository builds authored V3 JS only. `src/types/plugin.ts`,
-`@nekori/plugin` base classes and `@nekori/pluginMetadata` describe older code.
+This repository builds authored V3 JS only. Migrate older class-based plugins to the SDK.
 Replace `site` with `baseUrl`, move asset names under `assets`, and return
 `title` and `path` rather than `name` and a navigable URL. Replace
 `popularNovels`, `searchNovels`, `parseNovel`, `parsePage` and `parseChapter`

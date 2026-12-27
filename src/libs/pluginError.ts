@@ -3,7 +3,7 @@ export type {
   PluginErrorCode,
   PluginErrorInstance,
   PluginErrorOptions,
-} from '../lib/pluginError';
+} from '@nekori/api/plugin';
 export {
   assertNoChallenge,
   checkResponse,
@@ -12,4 +12,4 @@ export {
   isChallengeHtml,
   isPluginError,
   PluginError,
-} from '../lib/pluginError';
+} from '@nekori/api/plugin';

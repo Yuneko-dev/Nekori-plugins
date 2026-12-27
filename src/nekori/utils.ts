@@ -1,5 +1,5 @@
 /**
- * Nekori utilities. Electron uses Node crypto; Android uses crypto-browserify.
+ * Nekori utilities. Electron uses Vite’s crypto shim. Android supplies Quick Crypto.
  * Only algorithms implemented by both runtimes are portable.
  */
 import crypto from 'crypto';

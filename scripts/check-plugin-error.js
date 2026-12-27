@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import process from 'node:process';
 
+import * as sdk from '@nekori/api/plugin';
 import { build } from 'esbuild';
 
 const bundle = await build({
@@ -36,6 +37,10 @@ const {
   isChallengeHtml,
   isPluginError,
 } = mod.exports;
+
+for (const [name, helper] of Object.entries(mod.exports)) {
+  if (name !== 'classifyError') assert.equal(helper, sdk[name], name);
+}
 
 const rateLimited = createPluginError(PluginError.RateLimited, {
   status: 429,

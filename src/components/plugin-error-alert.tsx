@@ -1,4 +1,4 @@
-import { isPluginError } from '@libs/pluginError';
+import { isPluginError } from '@nekori/api/plugin';
 import { AlertCircle } from 'lucide-react';
 import React from 'react';
 

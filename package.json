@@ -5,7 +5,7 @@
   "main": "index.js",
   "type": "module",
   "nekoriRevisions": {
-    "api": "b1ce83e28c2e0f9d58a93ba720a7af2637cb6779",
+    "api": "ce28222df9f6e64b0e61193e8a47dad4fcc28377",
     "reader": "fbd87dabf5afc4a26d05fef36f15b52d54cd3a98"
   },
   "scripts": {
@@ -113,7 +113,6 @@
     "image-size": "^1.1.1",
     "lint-staged": "^15.2.2",
     "prettier": "^3.2.5",
-    "protobufjs": "^7.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-redux": "^9.1.2",
@@ -138,7 +137,6 @@
     "@swc/core@1.11.22": true,
     "@tailwindcss/oxide@4.1.14": true,
     "esbuild@0.28.2": true,
-    "esbuild@0.25.12": true,
-    "protobufjs@7.6.6": true
+    "esbuild@0.25.12": true
   }
 }

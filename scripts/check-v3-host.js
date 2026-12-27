@@ -49,6 +49,15 @@ const entry = {
 const code = `
 const {definePlugin, NekoriEvents} = require('@nekori/api/plugin');
 const cookies = require('@nekori/cookie');
+const errors = require('@libs/pluginError');
+const sdk = require('@nekori/api/plugin');
+if (errors.isPluginError !== sdk.isPluginError || errors.PluginError !== sdk.PluginError)
+  throw new Error('Expected SDK error helpers');
+if (!require('@libs/isAbsoluteUrl').isUrlAbsolute('//example.org'))
+  throw new Error('Missing protocol-relative URL support');
+const {utf8ToBytes, bytesToUtf8} = require('@libs/utils');
+if (bytesToUtf8(utf8ToBytes('Việt')) !== 'Việt' || typeof require('@nekori/aes').gcm !== 'function')
+  throw new Error('Missing compatibility helpers');
 module.exports.default = definePlugin({
   id:'fixture', apiVersion:3, version:'1.0.0', name:'Fixture', assets:{icon:'icon.png'},
   baseUrl:'https://example.org', hostPermissions:[],

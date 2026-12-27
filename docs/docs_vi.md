@@ -42,8 +42,7 @@ tiếp TypeScript. Không có chế độ thử riêng trên trình duyệt.
 | Host | **`@nekori/api`** cung cấp `init`, các thao tác với nguồn và chuẩn hoá danh mục. [Host Electron](../src/lib/v3-host.ts) cung cấp mạng, cookie, lưu trữ, WebView và thư viện. Nekori trên Android dùng host React Native/Hermes riêng. Mã plugin không tự khởi tạo runtime hay gọi RPC, `@nekori/api/react-native` hoặc các hàm liên kết với thiết bị. |
 | Tài liệu reader | [NekoriReader](https://github.com/Yuneko-dev/NekoriReader) quản lý `window.nekori`, DOM và trình phát. `webview/index.ts` chạy ở đây và không nhận `ctx` của plugin. |
 
-Kho này chỉ build **JavaScript V3**. `src/types/plugin.ts`, lớp cơ sở trong
-`@nekori/plugin` và `@nekori/pluginMetadata` thuộc API cũ. Khi chuyển sang V3,
+Kho này chỉ build **JavaScript V3**. Khi chuyển plugin dạng lớp cũ sang SDK V3,
 đổi `site` thành `baseUrl`, đưa tên tệp vào `assets`, dùng `title` và `path`
 cho tác phẩm/chương. Thay `popularNovels`, `searchNovels`, `parseNovel`,
 `parsePage`, `parseChapter` theo bảng dưới. Android có thể đọc nguồn LNReader/V1/V2

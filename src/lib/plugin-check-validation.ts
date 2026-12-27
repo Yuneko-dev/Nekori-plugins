@@ -1,6 +1,8 @@
-import type { ChapterResult } from '@nekori/api/plugin';
-
-import { isPluginError, PluginError } from './pluginError';
+import {
+  type ChapterResult,
+  isPluginError,
+  PluginError,
+} from '@nekori/api/plugin';
 
 export type CheckStatus =
   | 'passed'

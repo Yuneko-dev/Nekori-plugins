@@ -1,10 +1,8 @@
 # Shared helper facades
 
-These local `@libs/*` aliases include compatibility code. The V3 plugin build
-keeps imports external. [Electron's module map](../lib/v3-host.ts) supplies
-`@libs/fetch`, `@libs/pluginError`, `@libs/isAbsoluteUrl` and UTF-8 helpers in
-`@libs/utils`. A local file or an [approved import](../../eslint/rules.js) does
-not guarantee a binding on every host.
+The V3 build keeps package imports external. [Electron](../lib/v3-host.ts) uses
+NekoriAPI's per-source compatibility modules for fetch, errors, URL checks,
+UTF-8 and AES. The local pluginError alias re-exports the SDK for tooling.
 
 Use `@nekori/api/plugin` for types and input definitions, `ctx.fetch` for
 requests, `ctx.storage` for plugin data and `ctx.settings` for settings.

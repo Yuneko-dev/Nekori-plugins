@@ -13,8 +13,7 @@ and checker load the compiled plugins through [NekoriAPI](https://github.com/Yun
 
 Use a V3-capable host. The V3 release target is `nekori/v3/.dist/index.min.json`
 on the raw repository host. The older `nekori/v1.0.0` feed is frozen.
-Neither the package version nor the legacy class declarations
-select a V3 runtime. This build does not generate V1/V2 or vanilla LNReader plugins.
+This build does not generate V1/V2 or vanilla LNReader plugins.
 
 ## Install URL
 

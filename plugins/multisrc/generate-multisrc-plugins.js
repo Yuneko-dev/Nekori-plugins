@@ -1,1 +1,1 @@
-throw new Error('Not implemented yet.');
+console.warn('[multisrc]: Not implemented yet');

@@ -24,13 +24,14 @@ in a separate WebView with native controls.
 
 ## Source layout and identity
 
-Create `plugins/<language>/<folder>/index.ts` with an icon alongside it. Use an
-existing language folder or an SDK-supported language. The SDK resolves `lang`
-from metadata and the folder. Prefix the source folder with `broken_` to disable
+Create `plugins/<language>/<folder>/index.ts`. If supplying an icon, put it
+alongside the entry. Use an existing language folder or an SDK-supported language.
+The SDK resolves `lang` from metadata and the folder.
+Prefix the source folder with `broken_` to disable
 it. `plugins/multisrc` holds generators; change the generator for generated sources.
 
 - Use `apiVersion: 3`, a unique stable `id`, `name`, a numeric dotted `version`
-  such as `1.0.0`, `baseUrl`, `hostPermissions` and `assets.icon`. Bump `version`
+  such as `1.0.0`, `baseUrl` and `hostPermissions`. Bump `version`
   for published changes including assets. Preserve the name, language and exact
   work/chapter paths so existing libraries can find the same content. Android's
   source identity depends on the lowercased name and language. An update needs
@@ -200,6 +201,10 @@ device codec support or offline downloads. Android does not download DASH,
 DRM-protected or iframe chapters.
 
 ## Assets and catalogue
+
+`assets` and each of its fields are optional. Omit `assets` when there are no
+files. CSS and JavaScript can each be supplied without an icon. A declared icon
+still requires its source file.
 
 | `assets` key | Source | Published row under `assets` |
 | --- | --- | --- |

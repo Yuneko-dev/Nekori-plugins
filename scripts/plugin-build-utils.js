@@ -47,7 +47,7 @@ export function readPlugin(file, code = fs.readFileSync(file, 'utf8')) {
   } = plugin;
   const assets = {};
   for (const field of ['icon', 'customJS', 'customCSS']) {
-    const asset = plugin.assets[field];
+    const asset = plugin.assets?.[field];
     if (asset !== undefined)
       assets[field] = sdk.resolveAssetOutputPath(id, asset);
   }

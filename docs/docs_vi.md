@@ -59,7 +59,7 @@ chạy mã nguồn trong Hermes không có giao diện; WebView riêng hiển th
   Thêm `broken_` trước tên thư mục plugin để tắt. Với nguồn sinh tự động, sửa
   bộ sinh trong `plugins/multisrc`.
 - Khai báo `apiVersion: 3`, `id` duy nhất, `name`, `version` dạng `1.0.0`,
-  `baseUrl`, `hostPermissions` và `assets.icon`. Tăng phiên bản khi thay đổi mã
+  `baseUrl` và `hostPermissions`. Tăng phiên bản khi thay đổi mã
   hoặc tài nguyên đã phát hành. Giữ nguyên ID, tên, ngôn ngữ và từng ký tự của
   `path` để tránh mất liên kết với dữ liệu đã lưu. Android xác định nguồn theo
   tên viết thường và ngôn ngữ, nhận cập nhật khi phần số của phiên bản tăng.
@@ -220,6 +220,10 @@ không bảo đảm thiết bị hỗ trợ codec hoặc cho phép tải về. A
 chương dùng DASH, DRM hoặc iframe.
 
 ## Tài nguyên, build và cài trên Android
+
+`assets` và từng trường bên trong đều không bắt buộc. Bỏ `assets` nếu không có
+tệp. CSS và JavaScript có thể khai báo riêng mà không cần icon. Nếu khai báo icon,
+vẫn phải cung cấp tệp nguồn tương ứng.
 
 | Khoá trong `assets` | Tệp nguồn | Khoá trong `assets` của danh mục |
 | --- | --- | --- |

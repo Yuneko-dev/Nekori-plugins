@@ -60,7 +60,8 @@ local development only. Do not weaken the release pin checks.
    validates definitions and dispatchers, rejects duplicate IDs and non-JS
    targets, replaces `.js/plugins` and writes the local dev index.
 3. `npm run build:assets` (`build:webviews`) reads existing bundles. Declare
-   `assets.icon`, optional `customCSS` and `customJS`. Bare names expand under
+   optional `assets.icon`, `customCSS` and `customJS`, independently. Omit `assets`
+   when there are no files. Bare names expand under
    `public/static/src/<id>/`. Valid relative subpaths stay relative to
    `public/static/`. Icons come from the source root by basename; copy CSS from
    `webview/style.css`, bundle `webview/index.ts` or `.js` as an ES2020 IIFE.

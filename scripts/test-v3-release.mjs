@@ -133,6 +133,16 @@ test('V3-only publication is scoped to current bundles, never a stale legacy fee
   assert.throws(() => planAssets([sample, sample]), /asset collision/);
   write(dir + 'webview/index.ts', 'console.log("fixture");');
   write(dir + 'webview/style.css', 'body{}');
+  write(
+    'plugins/english/Plain/index.ts',
+    fixture.replace('"fixture"', '"plain"').replace(/^assets:.*$/m, ''),
+  );
+  write(
+    'plugins/english/Reader/index.ts',
+    fixture.replace('"fixture"', '"reader"').replace('icon:"icon.png", ', ''),
+  );
+  write('plugins/english/Reader/webview/index.ts', 'console.log("reader");');
+  write('plugins/english/Reader/webview/style.css', 'body{}');
   write('.dist/plugins.min.json', 'legacy');
   write('public/static/unused.css', 'unrelated');
   write('plugins/english/broken_Skip/index.ts', 'export default {};');
@@ -148,8 +158,16 @@ test('V3-only publication is scoped to current bundles, never a stale legacy fee
   const index = JSON.parse(
     fs.readFileSync(path.join(out, '.dist/index.min.json'), 'utf8'),
   );
-  assert.equal(index.length, 1);
-  const [plugin] = index;
+  assert.equal(index.length, 3);
+  const plugin = index.find(item => item.id === 'fixture');
+  assert.deepEqual(index.find(item => item.id === 'plain').assets, {});
+  const reader = index.find(item => item.id === 'reader');
+  assert.deepEqual(Object.keys(reader.assets).sort(), [
+    'customCSSUrl',
+    'customJSUrl',
+  ]);
+  assert(fs.existsSync(path.join(out, 'public/static/src/reader/reader.css')));
+  assert(fs.existsSync(path.join(out, 'public/static/src/reader/reader.js')));
   assert.equal(plugin.apiVersion, 3);
   assert.equal(plugin.lang, 'English');
   assert.deepEqual(plugin.hostPermissions, []);
@@ -170,7 +188,7 @@ test('V3-only publication is scoped to current bundles, never a stale legacy fee
     'legacy',
   );
   write('plugins/english/Old/index.ts', 'export default { minApiVersion:2 };');
-  run('build-plugins', /1\/2 active sources pending/);
+  run('build-plugins', /1\/4 active sources pending/);
   run('build-plugins', null, true);
   run('stage-v3-release', /development build/, true);
   run('stage-v3-release', /Missing .*Old.js/);

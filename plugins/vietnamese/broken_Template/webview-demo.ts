@@ -17,8 +17,6 @@ export async function webviewDemo(
     {
       signal: ctx.signal,
       timeout: chapter === 3 ? 120_000 : 20_000,
-      // Bài này chỉ cần một origin; chuyển hướng sang origin khác sẽ bị chặn.
-      allowedOrigin: new URL(target).origin,
       // Giữ user agent mặc định của host; chỉ ghi đè khi website thật yêu cầu.
     },
     async page => {

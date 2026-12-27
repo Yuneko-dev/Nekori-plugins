@@ -17,7 +17,7 @@ Các tác phẩm chữ, ảnh và bài thực hành WebView đi kèm chạy ngo�
 | Lưu trữ            | `get`, `get(..., true)`, `set` với mốc hết hạn tuyệt đối, `getAllKeys`, `delete`; vị trí đọc được xoá khi đổi địa chỉ.                                 |
 | Mạng và lỗi        | `sample` dùng `ctx.fetch` + `ctx.signal`, `checkResponse`, `createPluginError`; `utils.ts` báo lỗi tác phẩm/chương không tồn tại.                      |
 | Thời gian và huỷ   | `delay(ms, signal)`, `yieldToHost(signal)` và `performance.now()` trong `sdk-examples.ts`; huỷ truyền ra host, không chuyển thành nội dung thành công. |
-| WebView nguồn      | `webview-demo.ts`: phiên có thời hạn và origin, init script, tải HTML/trang, JSON `args`, polling, evaluate, show/hide.                                |
+| WebView nguồn      | `webview-demo.ts`: phiên có thời hạn, init script, tải HTML/trang, JSON `args`, polling, evaluate, show/hide.                                          |
 | Reader             | `webview/`: tài nguyên JS/CSS riêng; document-start nằm trong kết quả chapter, không phải WebView nguồn.                                               |
 
 Các export còn lại như kiểu TypeScript, bộ kiểm tra schema/manifest, biên dịch quyền và operation scope phục vụ kiểm tra/tooling hoặc tích hợp host; plugin không cần tự dựng runtime hay gọi tất cả helper. `clearAll()` có trong storage SDK nhưng mẫu chỉ xoá đúng khoá mình sở hữu, không thêm nút xoá toàn bộ dữ liệu.
@@ -67,7 +67,7 @@ Tác phẩm **Phòng thực hành WebView** dùng API nguồn `@nekori/webview` 
 4. **Tải trang HTTPS của bạn**: nhập URL trong cài đặt **Trang để thử WebView**; `load` chờ trang tải rồi trả title, URL cuối và độ dài DOM. Để trống sẽ chỉ hiện hướng dẫn.
 
 Các chương này đặt `noCache` và `noPrefetch`. Script là thân hàm JavaScript, nhận JSON qua `args`; không dùng `fn.toString()` trên Hermes.
-`waitFor` truyền selector/prefix bằng JSON `args`, polling 50 ms và thời hạn 5 giây. Phiên giới hạn `allowedOrigin` theo trang đang thử; URL chuyển hướng sang origin khác sẽ bị chặn. Chương 4 thêm header `Accept-Language: vi`, chờ `load`; các trang HTML nội bộ chờ `domcontentloaded`. Giữ user agent mặc định; chỉ thêm `userAgent` vào `run` khi nguồn thật cần giá trị cụ thể, không giả lập trình duyệt cho bài ngoại tuyến.
+`waitFor` truyền selector/prefix bằng JSON `args`, polling 50 ms và thời hạn 5 giây. Chương 4 thêm header `Accept-Language: vi`, chờ `load`; các trang HTML nội bộ chờ `domcontentloaded`. Giữ user agent mặc định; chỉ thêm `userAgent` vào `run` khi nguồn thật cần giá trị cụ thể, không giả lập trình duyệt cho bài ngoại tuyến.
 
 Khi thử API chưa commit, sửa mã trong `.nekori/api`, chạy `npm run setup:api` rồi **`npm run dev:local-api`**. Lệnh này cho phép dùng workspace API đã sửa; `npm run dev` bình thường và CI vẫn kiểm tra pin Git.
 

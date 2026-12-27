@@ -8,92 +8,22 @@ type Pending = {
   reject(error: Error): void;
 };
 
-export const BLOCKED_NAVIGATION_MESSAGE =
-  'WEBVIEW_NAVIGATION_BLOCKED: Navigation to disallowed origin blocked';
+const crossOriginMessage = 'WebView: cross-origin URL is not allowed';
 
-export function normalizeOrigin(url: unknown): string | null {
-  if (typeof url !== 'string' || url.length === 0 || url.trim() !== url)
-    return null;
-  for (let i = 0; i < url.length; i++) {
-    const code = url.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return null;
-  }
-  const schemeEnd = url.indexOf('://');
-  if (schemeEnd <= 0) return null;
-  const scheme = url.slice(0, schemeEnd).toLowerCase();
-  if (scheme !== 'http' && scheme !== 'https') return null;
-  const rest = url.slice(schemeEnd + 3);
-  const authorityEnd = rest.search(/[/?#]/);
-  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
-  if (!authority) return null;
-  for (let i = 0; i < authority.length; i++) {
-    const ch = authority[i];
-    if (authority.charCodeAt(i) <= 0x20 || ch === '@' || ch === '\\')
-      return null;
-  }
-  let rawHost: string;
-  let rawPort: string | undefined;
-  if (authority.startsWith('[')) {
-    const close = authority.indexOf(']');
-    if (close <= 1) return null;
-    rawHost = authority.slice(0, close + 1);
-    const suffix = authority.slice(close + 1);
-    if (suffix === '') rawPort = undefined;
-    else if (suffix.startsWith(':')) rawPort = suffix.slice(1);
-    else return null;
-  } else {
-    if (authority.includes(']')) return null;
-    const colon = authority.indexOf(':');
-    if (colon < 0) {
-      rawHost = authority;
-    } else {
-      if (authority.indexOf(':', colon + 1) >= 0) return null;
-      rawHost = authority.slice(0, colon);
-      rawPort = authority.slice(colon + 1);
-    }
-  }
-  if (!rawHost) return null;
-  for (let i = 0; i < rawHost.length; i++) {
-    const ch = rawHost[i];
-    if (
-      rawHost.charCodeAt(i) <= 0x20 ||
-      ch === '*' ||
-      ch === '/' ||
-      ch === '\\' ||
-      ch === '?' ||
-      ch === '#' ||
-      ch === '@'
-    )
-      return null;
-  }
-  if (rawPort !== undefined) {
-    if (!/^[0-9]+$/.test(rawPort)) return null;
-    const port = Number(rawPort);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  }
-  try {
-    const parsed = new URL(`${scheme}://${authority}`);
-    if (
-      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      parsed.username ||
-      parsed.password ||
-      !parsed.origin ||
-      parsed.origin === 'null'
-    )
-      return null;
-    return parsed.origin;
-  } catch {
-    return null;
-  }
+function canNavigate(url: string, origin: string): boolean {
+  return (
+    url === 'about:blank' ||
+    (/^https?:\/\//i.test(url) && URL.parse(url)?.origin === origin)
+  );
 }
 
 /** Chromium backend; scripts and compatibility behavior belong to NekoriAPI. */
 export class ElectronPluginWebView {
   readonly window: BrowserWindow;
-  private readonly allowedOrigin?: string;
+  private readonly navigationOrigin?: string;
   private documents: PluginWebViewDocuments;
   private frame = '';
-  private contexts = new Map<number, string>();
+  private contexts = new Set<number>();
   private document?: string;
   private navigation?: Pending & { waitUntil: string };
   private evaluations = new Map<string, Pending>();
@@ -103,14 +33,14 @@ export class ElectronPluginWebView {
 
   constructor(
     session: Session,
-    options: { bootstrap: string; userAgent?: string; allowedOrigin?: string },
+    options: {
+      bootstrap: string;
+      userAgent?: string;
+      navigationOrigin?: string;
+    },
     private closed: (code: string, message: string) => void,
   ) {
-    if (options.allowedOrigin !== undefined && options.allowedOrigin !== null) {
-      const normalized = normalizeOrigin(options.allowedOrigin);
-      if (!normalized) throw new Error('Invalid allowedOrigin');
-      this.allowedOrigin = normalized;
-    }
+    this.navigationOrigin = options.navigationOrigin;
     this.window = new BrowserWindow({
       show: false,
       width: 1000,
@@ -126,7 +56,7 @@ export class ElectronPluginWebView {
     this.documents = new PluginWebViewDocuments(
       this.window.webContents,
       options.bootstrap,
-      this.allowedOrigin,
+      this.navigationOrigin,
     );
     if (options.userAgent)
       this.window.webContents.setUserAgent(options.userAgent);
@@ -139,32 +69,23 @@ export class ElectronPluginWebView {
       this.closed('WEBVIEW_RENDERER_GONE', 'Plugin WebView renderer stopped');
       this.close();
     });
+    const { navigationOrigin } = options;
+    if (navigationOrigin === undefined) {
+      this.window.webContents.on('will-navigate', event => {
+        if (!/^https?:\/\//i.test(event.url)) event.preventDefault();
+      });
+      return;
+    }
     const guardNavigation = (
       event: Event<{ url: string; isMainFrame: boolean }>,
     ) => {
-      if (!event.isMainFrame) {
-        if (!/^https?:\/\//i.test(event.url)) event.preventDefault();
-        return;
-      }
-      if (!this.isUrlAllowed(event.url)) {
-        event.preventDefault();
-        this.navigation?.reject(new Error(BLOCKED_NAVIGATION_MESSAGE));
-      }
+      if (canNavigate(event.url, navigationOrigin)) return;
+      event.preventDefault();
+      if (event.isMainFrame)
+        this.closed('WEBVIEW_NAVIGATION_BLOCKED', crossOriginMessage);
     };
-    this.window.webContents.on('will-navigate', guardNavigation);
+    this.window.webContents.on('will-frame-navigate', guardNavigation);
     this.window.webContents.on('will-redirect', guardNavigation);
-  }
-
-  private isUrlAllowed(url: string): boolean {
-    const origin = normalizeOrigin(url);
-    if (!origin) return false;
-    return !this.allowedOrigin || origin === this.allowedOrigin;
-  }
-
-  private isContextAllowed(contextId: number): boolean {
-    const origin = this.contexts.get(contextId);
-    if (!origin) return false;
-    return !this.allowedOrigin || origin === this.allowedOrigin;
   }
 
   async initialize() {
@@ -184,13 +105,11 @@ export class ElectronPluginWebView {
       if (
         method === 'Runtime.executionContextCreated' &&
         data.context.auxData?.isDefault &&
-        data.context.auxData?.frameId === this.frame
-      ) {
-        const origin = normalizeOrigin(data.context.origin);
-        if (origin && (!this.allowedOrigin || origin === this.allowedOrigin)) {
-          this.contexts.set(data.context.id, origin);
-        }
-      }
+        data.context.auxData?.frameId === this.frame &&
+        (this.navigationOrigin === undefined ||
+          data.context.origin === this.navigationOrigin)
+      )
+        this.contexts.add(data.context.id);
       if (method === 'Runtime.executionContextDestroyed') {
         this.contexts.delete(data.executionContextId);
       }
@@ -204,7 +123,7 @@ export class ElectronPluginWebView {
       if (
         method === 'Runtime.bindingCalled' &&
         data.name === '__nekoriWebViewPost' &&
-        this.isContextAllowed(data.executionContextId)
+        this.contexts.has(data.executionContextId)
       )
         this.receive(data.payload);
       if (method === 'Fetch.requestPaused')
@@ -259,8 +178,11 @@ export class ElectronPluginWebView {
         if (this.navigation)
           throw new Error('WEBVIEW_BUSY: Navigation is in progress');
         const url = command.kind === 'load' ? command.url : command.baseURL;
-        if (!this.isUrlAllowed(url))
-          throw new Error(BLOCKED_NAVIGATION_MESSAGE);
+        if (
+          this.navigationOrigin !== undefined &&
+          !canNavigate(url, this.navigationOrigin)
+        )
+          throw new Error('WEBVIEW_NAVIGATION_BLOCKED: ' + crossOriginMessage);
         this.document = undefined;
         this.httpStatus = 0;
         this.pendingHttpStatus = undefined;
@@ -293,7 +215,7 @@ export class ElectronPluginWebView {
       case 'evaluate': {
         if (!this.document)
           throw new Error('WEBVIEW_NAVIGATION_CHANGED: Document is not ready');
-        const contextId = [...this.contexts.keys()].at(-1);
+        const contextId = [...this.contexts].at(-1);
         if (contextId === undefined)
           throw new Error('WEBVIEW_NAVIGATION_CHANGED: Document is not ready');
         const done = new Promise<string | null>((resolve, reject) => {

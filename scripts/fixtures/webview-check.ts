@@ -8,10 +8,7 @@ import init, { type WebViewBackend } from '@nekori/api';
 import { app, session } from 'electron';
 import { build } from 'esbuild';
 
-import {
-  ElectronPluginWebView,
-  normalizeOrigin,
-} from '../../electron/main/plugin-webview';
+import { ElectronPluginWebView } from '../../electron/main/plugin-webview';
 
 app.setPath('userData', join(process.env.NEKORI_WEBVIEW_CHECK!, 'profile'));
 app.on('window-all-closed', () => {
@@ -60,7 +57,9 @@ const backend: WebViewBackend = {
 };
 
 let otherSite = '';
-const otherServer = createServer((_request, response) => {
+let crossOriginRequests = 0;
+const otherServer = createServer((request, response) => {
+  if (request.url === '/escaped') crossOriginRequests++;
   response.writeHead(200, { 'Content-Type': 'text/html' });
   response.end('<title>Other origin</title><p id="other">escaped</p>');
 });
@@ -76,7 +75,22 @@ const server = createServer((request, response) => {
     response.end();
     return;
   }
-  response.writeHead(request.url === '/error' ? 403 : 200, {
+  if (request.url === '/cross-navigation') {
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(
+      '<script>setTimeout(()=>location.href="' +
+        otherSite +
+        '/escaped", 100)</script>',
+    );
+    return;
+  }
+  const status =
+    request.url === '/error'
+      ? 403
+      : request.url === '/selector-error'
+        ? 500
+        : 200;
+  response.writeHead(status, {
     'Content-Type': 'text/html',
     'Content-Security-Policy': "script-src 'unsafe-inline'; object-src 'none'",
   });
@@ -109,45 +123,6 @@ async function loadTemplateCode(): Promise<string> {
 }
 
 async function check() {
-  assert.equal(
-    normalizeOrigin('https://Example.COM:443/path'),
-    'https://example.com',
-  );
-  assert.equal(normalizeOrigin('http://example.com:80'), 'http://example.com');
-  assert.equal(
-    normalizeOrigin('https://example.com:8443'),
-    'https://example.com:8443',
-  );
-  assert.equal(normalizeOrigin('https://[::1]:443/chapters'), 'https://[::1]');
-  for (const invalid of [
-    '',
-    '   ',
-    'ftp://example.com',
-    'file:///etc/passwd',
-    'javascript:alert(1)',
-    'about:blank',
-    'https://user:pass@example.com',
-    'https://@example.com',
-    'https://*.example.com',
-    'https://example.com\\evil.com',
-    'https://example.com:0',
-    'https://example.com:65536',
-    'https://example.com:',
-    ' https://example.com',
-    'https://example.com\n',
-  ]) {
-    assert.equal(normalizeOrigin(invalid), null, `Expected null: ${invalid}`);
-    assert.throws(
-      () =>
-        new ElectronPluginWebView(
-          session.defaultSession,
-          { bootstrap: '', allowedOrigin: invalid },
-          () =>
-            assert.fail('Should not open WebView for invalid allowedOrigin'),
-        ),
-      /Invalid allowedOrigin/,
-    );
-  }
   await new Promise<void>(resolve =>
     otherServer.listen(0, '127.0.0.1', resolve),
   );
@@ -167,6 +142,10 @@ async function check() {
         const value=await webview.run({signal:ctx.signal,timeout:10000},async page=>{
           await page.addInitScript('window.order=[1];');
           await page.addInitScript('window.order.push(2);');
+          if(path==='cross-redirect') {
+            await page.load(ctx.baseUrl+'/cross-redirect');
+            return page.evaluate('return {origin:location.origin,order:window.order};');
+          }
           if(path==='network') {
             await page.load(ctx.baseUrl+'/redirect');
             await page.waitFor('return document.querySelector("#result").textContent==="ready";');
@@ -210,6 +189,11 @@ async function check() {
     title: 'Network page',
     path: '/dynamic',
   });
+  assert.deepEqual(await chapter('cross-redirect'), {
+    origin: otherSite,
+    order: [1, 2],
+  });
+  assert.equal(crossOriginRequests, 1);
   assert.equal(await chapter('visible'), 7);
   assert.deepEqual(await chapter('concurrent-load'), ['fulfilled', 'rejected']);
   await assert.rejects(chapter('invalid'), /must be JSON/);
@@ -232,96 +216,43 @@ async function check() {
   await runtime.remove('fixture');
   const legacy = await runtime.load(
     'legacy',
-    `const {fetchViaWebview}=require('@libs/fetch'); module.exports.default={id:'legacy',name:'Legacy',version:'1',site:${JSON.stringify(site)},async parseChapter(path){const r=await fetchViaWebview(this.site+path,{waitForSelector:path==='/error'?undefined:'#result',settleMs:0,timeoutMs:5000});return JSON.stringify(r);}};`,
+    `
+    const {fetchViaWebview}=require('@libs/fetch');
+    module.exports.default={
+      id:'legacy',name:'Legacy',version:'1',site:${JSON.stringify(site)},
+      async parseChapter(path){
+        const target=path==='/cross-load'?${JSON.stringify(otherSite)}+'/escaped':this.site+path;
+        const result=await fetchViaWebview(target,{
+          waitForSelector:path==='/error'?undefined:'#result',settleMs:0,timeoutMs:5000
+        });
+        return JSON.stringify(result);
+      }
+    };`,
   );
-  const result = JSON.parse(
-    (await legacy.chapter({ path: '/dynamic', work: '/book' })).html!,
-  );
+  const legacyChapter = async (path: string) => {
+    console.log('Checking fetchViaWebview', path);
+    return JSON.parse((await legacy.chapter({ path, work: '/book' })).html!);
+  };
+  const result = await legacyChapter('/redirect');
   assert.equal(result.ok, true);
+  assert.equal(result.url, site + '/dynamic');
   assert.match(result.html, /ready/);
   assert.equal(result.title, 'Network page');
-  await assert.rejects(
-    legacy.chapter({ path: '/error', work: '/book' }),
-    /HTTP 403/,
+  const selectorError = await legacyChapter('/selector-error');
+  assert.equal(selectorError.ok, true);
+  assert.match(selectorError.html, /id="result">ready/);
+  await assert.rejects(legacyChapter('/error'), /HTTP 403/);
+  await assert.rejects(legacyChapter('/cross-load'), /cross-origin/);
+  for (const path of ['/cross-redirect', '/cross-navigation'])
+    await assert.rejects(legacyChapter(path), {
+      code: 'WEBVIEW_NAVIGATION_BLOCKED',
+    });
+  assert.equal(
+    crossOriginRequests,
+    1,
+    'Hidden requests must stay on the source origin',
   );
   await runtime.remove('legacy');
-  const allowedSource = await runtime.load(
-    'allowed',
-    `
-    const {webview}=require('@nekori/webview');
-    const {definePlugin,NekoriEvents}=require('@nekori/api/plugin');
-    module.exports.default=definePlugin({apiVersion:3,id:'allowed',name:'Allowed',version:'1.0.0',baseUrl:${JSON.stringify(site)},assets:{icon:'icon.svg'},
-      renderHomepage:()=>[], search:()=>({items:[],hasNextPage:false}),
-      details:({path})=>({path,title:'Allowed',layout:'flat',chapters:[]}),
-      async chapter({ctx,path}) {
-        const other=${JSON.stringify(otherSite)};
-        const value=await webview.run({signal:ctx.signal,timeout:10000,allowedOrigin:ctx.baseUrl},async page=>{
-          if(path==='same-origin') {
-            await page.load(ctx.baseUrl+'/redirect');
-            await page.waitFor('return document.querySelector("#result").textContent==="ready";');
-            return page.evaluate('return {title:document.title,origin:location.origin,path:location.pathname};');
-          }
-          if(path==='same-origin-html') {
-            await page.loadHtml('<p id="ok">same</p>',{baseURL:ctx.baseUrl+'/fixture'});
-            return page.evaluate('return {text:document.querySelector("#ok").textContent,origin:location.origin};');
-          }
-          if(path==='cross-load') {
-            await page.load(other+'/blocked');
-            return 'unexpected';
-          }
-          if(path==='cross-html') {
-            await page.loadHtml('<p>bad</p>',{baseURL:other+'/blocked'});
-            return 'unexpected';
-          }
-          if(path==='cross-redirect') {
-            await page.load(ctx.baseUrl+'/cross-redirect');
-            return 'unexpected';
-          }
-          if(path==='settled-external-click') {
-            await page.load(ctx.baseUrl+'/dynamic');
-            await page.waitFor('return document.querySelector("#result").textContent==="ready";');
-            await page.evaluate('setTimeout(()=>{location.href=args.url;},10);return true;',{url:other+'/escaped'});
-            await new Promise(r=>setTimeout(r,150));
-            return page.evaluate('return {origin:location.origin,path:location.pathname};');
-          }
-        });
-        return {state:'ready',html:JSON.stringify(value)};
-      }
-    },events=>{events.handle(NekoriEvents.HomepageAction,()=>({items:[],hasNextPage:false}));});`,
-    'allowed',
-    true,
-    { language: 'English' },
-  );
-  const allowedChapter = async (path: string) => {
-    console.log('Checking allowedOrigin:', path);
-    return JSON.parse(
-      (await allowedSource.chapter({ path, work: '/book' })).html!,
-    );
-  };
-  assert.deepEqual(await allowedChapter('same-origin'), {
-    title: 'Network page',
-    origin: site,
-    path: '/dynamic',
-  });
-  assert.deepEqual(await allowedChapter('same-origin-html'), {
-    text: 'same',
-    origin: site,
-  });
-  const isBlockedNavigationError = (err: unknown): boolean =>
-    err instanceof Error &&
-    ((err as { code?: unknown }).code === 'WEBVIEW_NAVIGATION_BLOCKED' ||
-      /WEBVIEW_NAVIGATION_BLOCKED/.test(err.message));
-  await assert.rejects(allowedChapter('cross-load'), isBlockedNavigationError);
-  await assert.rejects(allowedChapter('cross-html'), isBlockedNavigationError);
-  await assert.rejects(
-    allowedChapter('cross-redirect'),
-    isBlockedNavigationError,
-  );
-  assert.deepEqual(await allowedChapter('settled-external-click'), {
-    origin: site,
-    path: '/dynamic',
-  });
-  await runtime.remove('allowed');
   const template = await runtime.load(
     'template.id',
     await loadTemplateCode(),
@@ -346,7 +277,7 @@ async function check() {
   assert.equal(pages.size, 0);
   assert.equal(listeners.size, 0);
   console.log(
-    'PASS: eight WebView APIs, allowedOrigin enforcement, init order/frame isolation, async JSON, real origin, network/redirect/CSP, WASM, show/hide, errors, navigation, cancellation and LNReader adapter',
+    'PASS: eight WebView APIs, hidden navigation isolation, init order/frame isolation, async JSON, real origin, network/redirect/CSP, WASM, show/hide, errors, navigation, cancellation and LNReader adapter',
   );
 }
 

@@ -331,7 +331,7 @@ test('Ciweimao, Faloo, Fanqie: illustrated and checkpoint chapters stay ContentT
       })};</script>`,
     })
   ).plugin;
-  await fanqie.settingSet({ storageKey: 'fanqieProxyUrl', value: '' });
+  await fanqie.settingSet({ storageKey: 'fanqieProxyUrl', value: [] });
   assert.equal(
     (await fanqie.chapter({ work: '/page/123', path: '/reader/10' }))
       .contentType,

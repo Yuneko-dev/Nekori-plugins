@@ -44,469 +44,477 @@ function timestamp(value: string | null | undefined) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
 
-class Qidian {
-  constructor(private readonly ctx: Context) {}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
-  private isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
+function absoluteUrl(ctx: Context, path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (path.startsWith('//')) return `https:${path}`;
+  return `${ctx.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function normalizeCover(
+  ctx: Context,
+  path: string | undefined,
+  bookId?: string,
+): string | undefined {
+  const raw =
+    path ||
+    (bookId ? `//bookcover.yuewen.com/qdbimg/349573/${bookId}/180` : '');
+  return raw ? absoluteUrl(ctx, raw) : undefined;
+}
+
+function parseNovelId(path: string): string | undefined {
+  return path.match(/\/(?:book|chapter)\/(\d+)/)?.[1];
+}
+
+function generateCsrfToken(): string {
+  let token = '';
+  for (let i = 0; i < 40; i += 1) {
+    token += CSRF_CHARS[Math.floor(Math.random() * CSRF_CHARS.length)];
   }
+  return token;
+}
 
-  private absoluteUrl(path: string): string {
-    if (/^https?:\/\//i.test(path)) return path;
-    if (path.startsWith('//')) return `https:${path}`;
-    return `${this.ctx.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+function updateCsrfFromResponse(response: Response): void {
+  const setCookieHeader =
+    response.headers.get('set-cookie') || response.headers.get('Set-Cookie');
+  const match = setCookieHeader?.match(/(?:^|[,;\s])_csrfToken=([^;,\s]+)/);
+  if (match?.[1]) {
+    cachedCsrfToken = match[1];
   }
+}
 
-  private normalizeCover(
-    path: string | undefined,
-    bookId?: string,
-  ): string | undefined {
-    const raw =
-      path ||
-      (bookId ? `//bookcover.yuewen.com/qdbimg/349573/${bookId}/180` : '');
-    return raw ? this.absoluteUrl(raw) : undefined;
+async function resolveCsrfToken(
+  ctx: Context,
+  rejectedToken?: string,
+): Promise<CsrfToken> {
+  // Concurrent chapter requests must share cookie initialization/rotation.
+  if (csrfResolution) {
+    const csrf = await csrfResolution;
+    if (!rejectedToken || csrf.token !== rejectedToken) return csrf;
   }
-
-  private parseNovelId(path: string): string | undefined {
-    return path.match(/\/(?:book|chapter)\/(\d+)/)?.[1];
+  if (!csrfResolution) {
+    csrfResolution = readCsrfToken(ctx, rejectedToken).finally(() => {
+      csrfResolution = undefined;
+    });
   }
+  return csrfResolution;
+}
 
-  private generateCsrfToken(): string {
-    let token = '';
-    for (let i = 0; i < 40; i += 1) {
-      token += CSRF_CHARS[Math.floor(Math.random() * CSRF_CHARS.length)];
-    }
-    return token;
-  }
-
-  private updateCsrfFromResponse(response: Response): void {
-    const setCookieHeader =
-      response.headers.get('set-cookie') || response.headers.get('Set-Cookie');
-    const match = setCookieHeader?.match(/(?:^|[,;\s])_csrfToken=([^;,\s]+)/);
-    if (match?.[1]) {
-      cachedCsrfToken = match[1];
-    }
-  }
-
-  private async resolveCsrfToken(rejectedToken?: string): Promise<CsrfToken> {
-    // Concurrent chapter requests must share cookie initialization/rotation.
-    if (csrfResolution) {
-      const csrf = await csrfResolution;
-      if (!rejectedToken || csrf.token !== rejectedToken) return csrf;
-    }
-    if (!csrfResolution) {
-      csrfResolution = this.readCsrfToken(rejectedToken).finally(() => {
-        csrfResolution = undefined;
-      });
-    }
-    return csrfResolution;
-  }
-
-  private async readCsrfToken(rejectedToken?: string): Promise<CsrfToken> {
-    try {
-      const cookies = await getCookies(this.ctx.baseUrl);
-      const token = cookies?.['_csrfToken']?.value?.trim();
-      if (token && token !== rejectedToken) {
-        cachedCsrfToken = token;
-        return { token, fromJar: true };
-      }
-    } catch {
-      // Fallback when host cookie reader is unavailable
-    }
-
-    if (!cachedCsrfToken || cachedCsrfToken === rejectedToken) {
-      cachedCsrfToken = this.generateCsrfToken();
-    }
-    const token = cachedCsrfToken;
-    try {
-      await setCookie(this.ctx.baseUrl, {
-        name: '_csrfToken',
-        value: token,
-        domain: '.qidian.com',
-        path: '/',
-      });
+async function readCsrfToken(
+  ctx: Context,
+  rejectedToken?: string,
+): Promise<CsrfToken> {
+  try {
+    const cookies = await getCookies(ctx.baseUrl);
+    const token = cookies?.['_csrfToken']?.value?.trim();
+    if (token && token !== rejectedToken) {
+      cachedCsrfToken = token;
       return { token, fromJar: true };
-    } catch {
-      return { token, fromJar: false };
     }
+  } catch {
+    // Fallback when host cookie reader is unavailable
   }
 
-  private async requestWebcommon(
-    endpointPath: string,
-    params: URLSearchParams,
-    referer = `${this.ctx.baseUrl}/`,
-  ): Promise<Record<string, unknown>> {
-    const request = (csrf: CsrfToken) => {
-      params.set('_csrfToken', csrf.token);
-      const headers: Record<string, string> = { Referer: referer };
-      if (!csrf.fromJar) {
-        headers.Cookie = `_csrfToken=${csrf.token}`;
-      }
-      return this.ctx.fetch(
-        `${this.ctx.baseUrl}${endpointPath}?${params.toString()}`,
-        {
-          headers,
-        },
-      );
-    };
-
-    const csrf = await this.resolveCsrfToken();
-    let response = await request(csrf);
-    this.updateCsrfFromResponse(response);
-
-    if (response.status === 403) {
-      response = await request(await this.resolveCsrfToken(csrf.token));
-      this.updateCsrfFromResponse(response);
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Qidian API request failed (${endpointPath}): HTTP ${response.status}`,
-      );
-    }
-
-    let payload: unknown;
-    try {
-      payload = JSON.parse(await response.text());
-    } catch {
-      throw new Error('Qidian returned invalid JSON data');
-    }
-
-    if (!this.isRecord(payload) || payload.code !== 0) {
-      const message =
-        this.isRecord(payload) && typeof payload.msg === 'string'
-          ? payload.msg
-          : 'Unknown response';
-      throw new Error(`Qidian API error: ${message}`);
-    }
-
-    return this.isRecord(payload.data) ? payload.data : {};
+  if (!cachedCsrfToken || cachedCsrfToken === rejectedToken) {
+    cachedCsrfToken = generateCsrfToken();
   }
-
-  private parseRecordsToNovels(records: unknown[]): Work[] {
-    const novels: Work[] = [];
-    const seen = new Set<string>();
-    for (const record of records) {
-      if (!this.isRecord(record)) continue;
-      const idValue = record.bid ?? record.bookId;
-      const id =
-        typeof idValue === 'number' || typeof idValue === 'string'
-          ? String(idValue)
-          : '';
-      const name = typeof record.bName === 'string' ? record.bName.trim() : '';
-      if (!/^\d+$/.test(id) || !name || seen.has(id)) continue;
-      seen.add(id);
-
-      const image =
-        typeof record.imgUrl === 'string' ? record.imgUrl : undefined;
-      novels.push({
-        title: name,
-        path: `/book/${id}/`,
-        cover: this.normalizeCover(image, id),
-      });
-    }
-    return novels;
-  }
-
-  private async fetchSearchResults(
-    term: string,
-    pageNo: number,
-    filters?: Values,
-    latest = false,
-  ): Promise<Work[]> {
-    const params = new URLSearchParams({
-      kw: term,
-      pageNum: String(pageNo),
+  const token = cachedCsrfToken;
+  try {
+    await setCookie(ctx.baseUrl, {
+      name: '_csrfToken',
+      value: token,
+      domain: '.qidian.com',
+      path: '/',
     });
-    if (latest) params.set('orderBy', '4');
+    return { token, fromJar: true };
+  } catch {
+    return { token, fromJar: false };
+  }
+}
 
-    if (filters) {
-      const selectedCategory = (filters.category as string) || '';
-      const selectedGender = (filters.gender as string) || '';
-      const isFemaleCategory = FEMALE_CATEGORIES.has(selectedCategory);
-
-      if (selectedGender === 'female' || isFemaleCategory) {
-        params.set('siteid', '0');
-      } else if (selectedGender === 'male') {
-        params.set('siteid', '1');
-      }
-
-      if (selectedCategory) {
-        const compatibleCategory =
-          selectedGender === 'female' && !isFemaleCategory
-            ? ''
-            : selectedCategory;
-        if (compatibleCategory) params.set('catId', compatibleCategory);
-      }
-
-      if (filters.sort as string) params.set('orderBy', filters.sort as string);
-      if (filters.access as string) params.set('vip', filters.access as string);
-      if (filters.length as string)
-        params.set('size', filters.length as string);
-      if (filters.status as string)
-        params.set('state', filters.status as string);
-      if (filters.quality as string)
-        params.set('sign', filters.quality as string);
-      if (filters.updated as string)
-        params.set('update', filters.updated as string);
+async function requestWebcommon(
+  ctx: Context,
+  endpointPath: string,
+  params: URLSearchParams,
+  referer = `${ctx.baseUrl}/`,
+): Promise<Record<string, unknown>> {
+  const request = (csrf: CsrfToken) => {
+    params.set('_csrfToken', csrf.token);
+    const headers: Record<string, string> = { Referer: referer };
+    if (!csrf.fromJar) {
+      headers.Cookie = `_csrfToken=${csrf.token}`;
     }
+    return ctx.fetch(`${ctx.baseUrl}${endpointPath}?${params.toString()}`, {
+      headers,
+      signal: ctx.signal,
+    });
+  };
 
-    const referer = `${this.ctx.baseUrl}/so/${encodeURIComponent(term)}.html`;
-    const data = await this.requestWebcommon(
-      '/webcommon/search/list',
-      params,
-      referer,
+  const csrf = await resolveCsrfToken(ctx);
+  let response = await request(csrf);
+  updateCsrfFromResponse(response);
+
+  if (response.status === 403) {
+    response = await request(await resolveCsrfToken(ctx, csrf.token));
+    updateCsrfFromResponse(response);
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Qidian API request failed (${endpointPath}): HTTP ${response.status}`,
     );
-    const bookInfo = this.isRecord(data.bookInfo) ? data.bookInfo : undefined;
-    if (!bookInfo || !Array.isArray(bookInfo.records)) {
-      throw new Error('Qidian search response did not contain novel records');
-    }
-
-    return this.parseRecordsToNovels(bookInfo.records);
   }
 
-  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
-    if (!Number.isInteger(pageNo) || pageNo < 1) return [];
+  let payload: unknown;
+  try {
+    payload = JSON.parse(await response.text());
+  } catch {
+    throw new Error('Qidian returned invalid JSON data');
+  }
 
-    const keyword = term || String(filters.keyword || '').trim();
-    if (keyword) {
-      return this.fetchSearchResults(keyword, pageNo, filters, latest);
+  if (!isRecord(payload) || payload.code !== 0) {
+    const message =
+      isRecord(payload) && typeof payload.msg === 'string'
+        ? payload.msg
+        : 'Unknown response';
+    throw new Error(`Qidian API error: ${message}`);
+  }
+
+  return isRecord(payload.data) ? payload.data : {};
+}
+
+function parseRecordsToNovels(ctx: Context, records: unknown[]): Work[] {
+  const novels: Work[] = [];
+  const seen = new Set<string>();
+  for (const record of records) {
+    if (!isRecord(record)) continue;
+    const idValue = record.bid ?? record.bookId;
+    const id =
+      typeof idValue === 'number' || typeof idValue === 'string'
+        ? String(idValue)
+        : '';
+    const name = typeof record.bName === 'string' ? record.bName.trim() : '';
+    if (!/^\d+$/.test(id) || !name || seen.has(id)) continue;
+    seen.add(id);
+
+    const image = typeof record.imgUrl === 'string' ? record.imgUrl : undefined;
+    novels.push({
+      title: name,
+      path: `/book/${id}/`,
+      cover: normalizeCover(ctx, image, id),
+    });
+  }
+  return novels;
+}
+
+async function fetchSearchResults(
+  ctx: Context,
+  term: string,
+  pageNo: number,
+  filters?: Values,
+  latest = false,
+): Promise<Work[]> {
+  const params = new URLSearchParams({
+    kw: term,
+    pageNum: String(pageNo),
+  });
+  if (latest) params.set('orderBy', '4');
+
+  if (filters) {
+    const selectedCategory = (filters.category as string) || '';
+    const selectedGender = (filters.gender as string) || '';
+    const isFemaleCategory = FEMALE_CATEGORIES.has(selectedCategory);
+
+    if (selectedGender === 'female' || isFemaleCategory) {
+      params.set('siteid', '0');
+    } else if (selectedGender === 'male') {
+      params.set('siteid', '1');
     }
 
-    const selectedCategory = (filters.category as string) || '';
-    const selectedGender = (filters.gender as string) || 'male';
-    const isFemaleCategory = FEMALE_CATEGORIES.has(selectedCategory);
-    const category =
-      selectedGender === 'female' && !isFemaleCategory
-        ? '80'
-        : selectedCategory || '21';
-    const gender = FEMALE_CATEGORIES.has(category) ? 'female' : 'male';
+    if (selectedCategory) {
+      const compatibleCategory =
+        selectedGender === 'female' && !isFemaleCategory
+          ? ''
+          : selectedCategory;
+      if (compatibleCategory) params.set('catId', compatibleCategory);
+    }
 
-    const params = new URLSearchParams({
-      catId: category,
-      gender,
-      pageNum: String(pageNo),
-    });
-    const sort = (filters.sort as string) || (latest ? '4' : '');
-    if (sort) params.set('orderBy', sort);
-    if (filters.access as string) params.set('isvip', filters.access as string);
+    if (filters.sort as string) params.set('orderBy', filters.sort as string);
+    if (filters.access as string) params.set('vip', filters.access as string);
     if (filters.length as string) params.set('size', filters.length as string);
-    if (filters.status as string)
-      params.set('isfinish', filters.status as string);
+    if (filters.status as string) params.set('state', filters.status as string);
     if (filters.quality as string)
       params.set('sign', filters.quality as string);
     if (filters.updated as string)
       params.set('update', filters.updated as string);
-
-    const referer =
-      gender === 'female'
-        ? `${this.ctx.baseUrl}/mm/all/chanId${category}/`
-        : `${this.ctx.baseUrl}/all/chanId${category}/`;
-
-    const data = await this.requestWebcommon(
-      '/webcommon/category/list',
-      params,
-      referer,
-    );
-    if (!Array.isArray(data.records)) {
-      throw new Error('Qidian category response did not contain novel records');
-    }
-
-    return this.parseRecordsToNovels(data.records);
   }
 
-  private formatDescription(rawDesc: string): string {
-    if (!rawDesc) return '';
-    return loadCheerio(`<div>${rawDesc.replace(/<br\s*\/?>/gi, '\n')}</div>`)
-      .text()
-      .split('\n')
-      .map(line => line.replace(/^[\s\u3000]+/, '').trim())
-      .filter(Boolean)
-      .join('\n');
+  const referer = `${ctx.baseUrl}/so/${encodeURIComponent(term)}.html`;
+  const data = await requestWebcommon(
+    ctx,
+    '/webcommon/search/list',
+    params,
+    referer,
+  );
+  const bookInfo = isRecord(data.bookInfo) ? data.bookInfo : undefined;
+  if (!bookInfo || !Array.isArray(bookInfo.records)) {
+    throw new Error('Qidian search response did not contain novel records');
   }
 
-  async details(novelPath: string): Promise<Details> {
-    const bookId = this.parseNovelId(novelPath);
-    if (!bookId) throw new Error(`Invalid Qidian novel path: ${novelPath}`);
+  return parseRecordsToNovels(ctx, bookInfo.records);
+}
 
-    const referer = `${this.ctx.baseUrl}/book/${bookId}/`;
-    const catalogData = await this.requestWebcommon(
-      '/webcommon/book/mCategory',
-      new URLSearchParams({ bookId }),
-      referer,
-    );
+async function browse(
+  ctx: Context,
+  pageNo: number,
+  filters: Values,
+  term: string,
+  latest: boolean,
+) {
+  if (!Number.isInteger(pageNo) || pageNo < 1) return [];
 
-    const chapters: Chapter[] = [];
-    const seen = new Set<string>();
-    let firstChapterId: string | undefined;
+  const keyword = term || String(filters.keyword || '').trim();
+  if (keyword) {
+    return fetchSearchResults(ctx, keyword, pageNo, filters, latest);
+  }
 
-    if (Array.isArray(catalogData.vs)) {
-      for (const volume of catalogData.vs) {
-        if (!this.isRecord(volume) || !Array.isArray(volume.cs)) continue;
-        const isVipVolume = volume.vS === 1;
-        for (const chap of volume.cs) {
-          if (!this.isRecord(chap)) continue;
-          const cid =
-            typeof chap.id === 'number' || typeof chap.id === 'string'
-              ? String(chap.id)
-              : '';
-          const cName = typeof chap.cN === 'string' ? chap.cN.trim() : '';
-          if (!cid || !cName || seen.has(cid)) continue;
-          seen.add(cid);
-          if (!firstChapterId) firstChapterId = cid;
+  const selectedCategory = (filters.category as string) || '';
+  const selectedGender = (filters.gender as string) || 'male';
+  const isFemaleCategory = FEMALE_CATEGORIES.has(selectedCategory);
+  const category =
+    selectedGender === 'female' && !isFemaleCategory
+      ? '80'
+      : selectedCategory || '21';
+  const gender = FEMALE_CATEGORIES.has(category) ? 'female' : 'male';
 
-          const isLocked = chap.sS === 0 || (isVipVolume && chap.sS !== 1);
-          const releaseTime =
-            typeof chap.uT === 'string' && chap.uT.trim()
-              ? chap.uT.trim()
-              : null;
-          chapters.push({
-            title: isLocked ? `🔒 ${cName}` : cName,
-            path: `/chapter/${bookId}/${cid}/`,
-            releasedAt: timestamp(
-              releaseTime?.replace(
-                /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/,
-                '$1T$2+08:00',
-              ),
+  const params = new URLSearchParams({
+    catId: category,
+    gender,
+    pageNum: String(pageNo),
+  });
+  const sort = (filters.sort as string) || (latest ? '4' : '');
+  if (sort) params.set('orderBy', sort);
+  if (filters.access as string) params.set('isvip', filters.access as string);
+  if (filters.length as string) params.set('size', filters.length as string);
+  if (filters.status as string)
+    params.set('isfinish', filters.status as string);
+  if (filters.quality as string) params.set('sign', filters.quality as string);
+  if (filters.updated as string)
+    params.set('update', filters.updated as string);
+
+  const referer =
+    gender === 'female'
+      ? `${ctx.baseUrl}/mm/all/chanId${category}/`
+      : `${ctx.baseUrl}/all/chanId${category}/`;
+
+  const data = await requestWebcommon(
+    ctx,
+    '/webcommon/category/list',
+    params,
+    referer,
+  );
+  if (!Array.isArray(data.records)) {
+    throw new Error('Qidian category response did not contain novel records');
+  }
+
+  return parseRecordsToNovels(ctx, data.records);
+}
+
+function formatDescription(rawDesc: string): string {
+  if (!rawDesc) return '';
+  return loadCheerio(`<div>${rawDesc.replace(/<br\s*\/?>/gi, '\n')}</div>`)
+    .text()
+    .split('\n')
+    .map(line => line.replace(/^[\s\u3000]+/, '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+async function details(ctx: Context, novelPath: string): Promise<Details> {
+  const bookId = parseNovelId(novelPath);
+  if (!bookId) throw new Error(`Invalid Qidian novel path: ${novelPath}`);
+
+  const referer = `${ctx.baseUrl}/book/${bookId}/`;
+  const catalogData = await requestWebcommon(
+    ctx,
+    '/webcommon/book/mCategory',
+    new URLSearchParams({ bookId }),
+    referer,
+  );
+
+  const chapters: Chapter[] = [];
+  const seen = new Set<string>();
+  let firstChapterId: string | undefined;
+
+  if (Array.isArray(catalogData.vs)) {
+    for (const volume of catalogData.vs) {
+      if (!isRecord(volume) || !Array.isArray(volume.cs)) continue;
+      const isVipVolume = volume.vS === 1;
+      for (const chap of volume.cs) {
+        if (!isRecord(chap)) continue;
+        const cid =
+          typeof chap.id === 'number' || typeof chap.id === 'string'
+            ? String(chap.id)
+            : '';
+        const cName = typeof chap.cN === 'string' ? chap.cN.trim() : '';
+        if (!cid || !cName || seen.has(cid)) continue;
+        seen.add(cid);
+        if (!firstChapterId) firstChapterId = cid;
+
+        const isLocked = chap.sS === 0 || (isVipVolume && chap.sS !== 1);
+        const releaseTime =
+          typeof chap.uT === 'string' && chap.uT.trim() ? chap.uT.trim() : null;
+        chapters.push({
+          title: isLocked ? `🔒 ${cName}` : cName,
+          path: `/chapter/${bookId}/${cid}/`,
+          releasedAt: timestamp(
+            releaseTime?.replace(
+              /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/,
+              '$1T$2+08:00',
             ),
-          });
-        }
+          ),
+        });
       }
     }
-
-    let bookInfo: Record<string, unknown> | undefined;
-    if (firstChapterId) {
-      const chapterData = await this.requestWebcommon(
-        '/webcommon/chapter/getMChapterInfo',
-        new URLSearchParams({ bookId, chapterId: firstChapterId }),
-        referer,
-      ).catch(() => undefined);
-      if (chapterData && this.isRecord(chapterData.bookInfo)) {
-        bookInfo = chapterData.bookInfo;
-      }
-    }
-
-    const name =
-      (typeof bookInfo?.bookName === 'string' && bookInfo.bookName.trim()) ||
-      (typeof catalogData.bookName === 'string' &&
-        catalogData.bookName.trim()) ||
-      `Qidian ${bookId}`;
-    const author =
-      (typeof bookInfo?.authorName === 'string' &&
-        bookInfo.authorName.trim()) ||
-      (this.isRecord(catalogData.authorInfo) &&
-      typeof catalogData.authorInfo.authorName === 'string'
-        ? catalogData.authorInfo.authorName.trim()
-        : '');
-    const summary =
-      typeof bookInfo?.desc === 'string'
-        ? this.formatDescription(bookInfo.desc.trim())
-        : '';
-
-    const genresSet = new Set<string>();
-    const addGenre = (value: unknown) => {
-      if (typeof value === 'string') {
-        const trimmed = value.trim();
-        if (trimmed) genresSet.add(trimmed);
-      }
-    };
-    addGenre(bookInfo?.chanName);
-    addGenre(bookInfo?.subCateName);
-    if (this.isRecord(bookInfo?.bookTag)) {
-      addGenre(bookInfo.bookTag.tagName);
-    }
-    if (Array.isArray(bookInfo?.bookLabels)) {
-      for (const label of bookInfo.bookLabels) {
-        if (this.isRecord(label)) {
-          addGenre(label.tag);
-        }
-      }
-    }
-
-    const statusText =
-      (typeof bookInfo?.bookStatus === 'string' && bookInfo.bookStatus) ||
-      (typeof bookInfo?.actionStatus === 'string' && bookInfo.actionStatus) ||
-      (typeof catalogData.bookStatus === 'string' && catalogData.bookStatus) ||
-      (typeof catalogData.actionStatus === 'string' &&
-        catalogData.actionStatus) ||
-      '';
-    const isCompleted = /完结|完本/.test(statusText);
-
-    return {
-      layout: ChapterLayout.Flat,
-      title: name,
-      path: `/book/${bookId}/`,
-      cover: this.normalizeCover(undefined, bookId),
-      authors: author ? [author] : [],
-      summary: summary || undefined,
-      genres: [...genresSet],
-      status: isCompleted ? WorkStatus.Completed : WorkStatus.Ongoing,
-      chapters,
-    };
   }
 
-  async chapter(chapterPath: string): Promise<ChapterResult> {
-    const match = chapterPath.match(/\/chapter\/(\d+)\/(\d+)/);
-    if (!match) throw new Error(`Invalid Qidian chapter path: ${chapterPath}`);
-
-    const [, bookId, chapterId] = match;
-    const data = await this.requestWebcommon(
+  let bookInfo: Record<string, unknown> | undefined;
+  if (firstChapterId) {
+    const chapterData = await requestWebcommon(
+      ctx,
       '/webcommon/chapter/getMChapterInfo',
-      new URLSearchParams({ bookId, chapterId }),
-      `${this.ctx.baseUrl}/chapter/${bookId}/${chapterId}/`,
-    );
-
-    const chapterInfo = this.isRecord(data.chapterInfo)
-      ? data.chapterInfo
-      : undefined;
-    const rawContent =
-      typeof chapterInfo?.content === 'string'
-        ? chapterInfo.content.trim()
-        : '';
-
-    const $ = loadCheerio(
-      `<div>${rawContent.replace(/<br\s*\/?>/gi, '\n')}</div>`,
-    );
-    const paragraphs: string[] = [];
-    $('p').each((_index, element) => {
-      for (const line of $(element).text().split('\n')) {
-        const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
-        if (text) paragraphs.push(text);
-      }
+      new URLSearchParams({ bookId, chapterId: firstChapterId }),
+      referer,
+    ).catch(error => {
+      if (ctx.signal.aborted) throw error;
+      return undefined;
     });
+    if (chapterData && isRecord(chapterData.bookInfo)) {
+      bookInfo = chapterData.bookInfo;
+    }
+  }
 
-    if (!paragraphs.length && rawContent) {
-      for (const line of $.text().split('\n')) {
-        const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
-        if (text) paragraphs.push(text);
+  const name =
+    (typeof bookInfo?.bookName === 'string' && bookInfo.bookName.trim()) ||
+    (typeof catalogData.bookName === 'string' && catalogData.bookName.trim()) ||
+    `Qidian ${bookId}`;
+  const author =
+    (typeof bookInfo?.authorName === 'string' && bookInfo.authorName.trim()) ||
+    (isRecord(catalogData.authorInfo) &&
+    typeof catalogData.authorInfo.authorName === 'string'
+      ? catalogData.authorInfo.authorName.trim()
+      : '');
+  const summary =
+    typeof bookInfo?.desc === 'string'
+      ? formatDescription(bookInfo.desc.trim())
+      : '';
+
+  const genresSet = new Set<string>();
+  const addGenre = (value: unknown) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed) genresSet.add(trimmed);
+    }
+  };
+  addGenre(bookInfo?.chanName);
+  addGenre(bookInfo?.subCateName);
+  if (isRecord(bookInfo?.bookTag)) {
+    addGenre(bookInfo.bookTag.tagName);
+  }
+  if (Array.isArray(bookInfo?.bookLabels)) {
+    for (const label of bookInfo.bookLabels) {
+      if (isRecord(label)) {
+        addGenre(label.tag);
       }
     }
-
-    if (!paragraphs.length) {
-      throw new Error('Qidian chapter content was empty or unavailable');
-    }
-
-    const html = paragraphs
-      .map(
-        text =>
-          `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
-      )
-      .join('');
-    return { state: ChapterState.Ready, contentType: ContentType.Novel, html };
   }
 
-  resolveUrl(path: string, isNovel = true): string {
-    const value = path.trim();
-    if (isNovel) {
-      const bookId = this.parseNovelId(value);
-      if (bookId) return `${this.ctx.baseUrl}/book/${bookId}/`;
+  const statusText =
+    (typeof bookInfo?.bookStatus === 'string' && bookInfo.bookStatus) ||
+    (typeof bookInfo?.actionStatus === 'string' && bookInfo.actionStatus) ||
+    (typeof catalogData.bookStatus === 'string' && catalogData.bookStatus) ||
+    (typeof catalogData.actionStatus === 'string' &&
+      catalogData.actionStatus) ||
+    '';
+  const isCompleted = /完结|完本/.test(statusText);
+
+  return {
+    layout: ChapterLayout.Flat,
+    title: name,
+    path: `/book/${bookId}/`,
+    cover: normalizeCover(ctx, undefined, bookId),
+    authors: author ? [author] : [],
+    summary: summary || undefined,
+    genres: [...genresSet],
+    status: isCompleted ? WorkStatus.Completed : WorkStatus.Ongoing,
+    chapters,
+  };
+}
+
+async function chapter(
+  ctx: Context,
+  chapterPath: string,
+): Promise<ChapterResult> {
+  const match = chapterPath.match(/\/chapter\/(\d+)\/(\d+)/);
+  if (!match) throw new Error(`Invalid Qidian chapter path: ${chapterPath}`);
+
+  const [, bookId, chapterId] = match;
+  const data = await requestWebcommon(
+    ctx,
+    '/webcommon/chapter/getMChapterInfo',
+    new URLSearchParams({ bookId, chapterId }),
+    `${ctx.baseUrl}/chapter/${bookId}/${chapterId}/`,
+  );
+
+  const chapterInfo = isRecord(data.chapterInfo) ? data.chapterInfo : undefined;
+  const rawContent =
+    typeof chapterInfo?.content === 'string' ? chapterInfo.content.trim() : '';
+
+  const $ = loadCheerio(
+    `<div>${rawContent.replace(/<br\s*\/?>/gi, '\n')}</div>`,
+  );
+  const paragraphs: string[] = [];
+  $('p').each((_index, element) => {
+    for (const line of $(element).text().split('\n')) {
+      const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
+      if (text) paragraphs.push(text);
     }
-    const chapter = value.match(/\/chapter\/(\d+)\/(\d+)/);
-    if (chapter) {
-      return `${this.ctx.baseUrl}/chapter/${chapter[1]}/${chapter[2]}/`;
+  });
+
+  if (!paragraphs.length && rawContent) {
+    for (const line of $.text().split('\n')) {
+      const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
+      if (text) paragraphs.push(text);
     }
-    return this.absoluteUrl(value);
   }
+
+  if (!paragraphs.length) {
+    throw new Error('Qidian chapter content was empty or unavailable');
+  }
+
+  const html = paragraphs
+    .map(
+      text =>
+        `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
+    )
+    .join('');
+  return { state: ChapterState.Ready, contentType: ContentType.Novel, html };
+}
+
+function resolveUrl(ctx: Context, path: string, isNovel = true): string {
+  const value = path.trim();
+  if (isNovel) {
+    const bookId = parseNovelId(value);
+    if (bookId) return `${ctx.baseUrl}/book/${bookId}/`;
+  }
+  const chapter = value.match(/\/chapter\/(\d+)\/(\d+)/);
+  if (chapter) {
+    return `${ctx.baseUrl}/chapter/${chapter[1]}/${chapter[2]}/`;
+  }
+  return absoluteUrl(ctx, value);
 }
 
 async function listing(
@@ -516,12 +524,7 @@ async function listing(
   query = '',
   latest = false,
 ) {
-  const items = await new Qidian(ctx).browse(
-    page,
-    filters,
-    query.trim(),
-    latest,
-  );
+  const items = await browse(ctx, page, filters, query.trim(), latest);
   return { items, hasNextPage: items.length > 0 };
 }
 export default definePlugin(
@@ -529,7 +532,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'qidian.com',
     name: 'Qidian',
-    version: '1.1.0',
+    version: '1.1.1',
     baseUrl: 'https://www.qidian.com',
     assets: { icon: 'icon.svg' },
     renderHomepage: () => [
@@ -677,11 +680,10 @@ export default definePlugin(
     },
     search: ({ ctx, page, filters, query }) =>
       listing(ctx, page, filters, query),
-    details: ({ ctx, path }) => new Qidian(ctx).details(path),
+    details: ({ ctx, path }) => details(ctx, path),
 
-    chapter: ({ ctx, path }) => new Qidian(ctx).chapter(path),
-    resolveUrl: ({ ctx, path, kind }) =>
-      new Qidian(ctx).resolveUrl(path, kind === 'work'),
+    chapter: ({ ctx, path }) => chapter(ctx, path),
+    resolveUrl: ({ ctx, path, kind }) => resolveUrl(ctx, path, kind === 'work'),
   },
   events => {
     events.handle(

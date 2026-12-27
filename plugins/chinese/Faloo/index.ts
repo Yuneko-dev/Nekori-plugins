@@ -19,7 +19,7 @@ import { load as loadCheerio } from 'cheerio';
 import { decodeGbk } from './gbk';
 
 const PC_BASE = 'https://b.faloo.com';
-const utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+const utf8Decoder = new TextDecoder('utf-8');
 
 const LETTER_OPTIONS = [
   { label: '不限 (Any)', value: '0' },
@@ -63,426 +63,435 @@ function escapeAttr(text: string): string {
   return escapeHtml(text).replace(/"/g, '&quot;');
 }
 
-class Faloo {
-  constructor(private readonly ctx: Context) {}
-
-  private normalizePcUrl(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed) return '';
-    if (trimmed.startsWith('//')) return `https:${trimmed}`;
-    if (/^http:\/\/(?:www|b|img|s)\.faloo\.com/i.test(trimmed)) {
-      return trimmed.replace(/^http:\/\//i, 'https://');
-    }
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `${PC_BASE}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+function normalizePcUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (/^http:\/\/(?:www|b|img|s)\.faloo\.com/i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
   }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${PC_BASE}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
 
-  private normalizeCover(raw: string | undefined): string | undefined {
-    if (!raw) return undefined;
-    return this.normalizePcUrl(raw) || undefined;
+function normalizeCover(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  return normalizePcUrl(raw) || undefined;
+}
+
+function parseNovelId(path: string): string | undefined {
+  const clean = path.trim();
+  const directMatch = clean.match(/^\d+$/);
+  if (directMatch) return directMatch[0];
+  return clean.match(/\/(\d+)(?:_\d+)?\.html/i)?.[1];
+}
+
+function parseChapterIds(
+  path: string,
+): { novelId: string; chapterId: string } | undefined {
+  const match = path.trim().match(/\/?(\d+)_(\d+)\.html/i);
+  if (!match) return undefined;
+  return { novelId: match[1], chapterId: match[2] };
+}
+
+async function fetchHtml(
+  ctx: Context,
+  url: string,
+  referer = `${PC_BASE}/`,
+): Promise<string> {
+  const response = await ctx.fetch(url, {
+    headers: {
+      Referer: referer,
+    },
+    signal: ctx.signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Faloo request failed (${url}): HTTP ${response.status}`);
   }
+  const contentType = response.headers.get('content-type') || '';
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const charset =
+    contentType.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ||
+    utf8Decoder
+      .decode(bytes.subarray(0, 2048))
+      .match(/<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i)?.[1];
+  const hasUtf8Bom =
+    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  return hasUtf8Bom || /^utf-?8$/i.test(charset || '')
+    ? utf8Decoder.decode(bytes)
+    : decodeGbk(bytes);
+}
 
-  private parseNovelId(path: string): string | undefined {
-    const clean = path.trim();
-    const directMatch = clean.match(/^\d+$/);
-    if (directMatch) return directMatch[0];
-    return clean.match(/\/(\d+)(?:_\d+)?\.html/i)?.[1];
-  }
+function parseNovelList(html: string): Work[] {
+  const $ = loadCheerio(html);
+  const novels: Work[] = [];
+  const seen = new Set<string>();
 
-  private parseChapterIds(
-    path: string,
-  ): { novelId: string; chapterId: string } | undefined {
-    const match = path.trim().match(/\/?(\d+)_(\d+)\.html/i);
-    if (!match) return undefined;
-    return { novelId: match[1], chapterId: match[2] };
-  }
+  $('.TwoBox02_02').each((_index, element) => {
+    const card = $(element);
+    const linkEl = card.find('.TwoBox02_08 a').first();
+    const href = linkEl.attr('href') || '';
+    const novelId = parseNovelId(href);
+    const name = (linkEl.text() || linkEl.attr('title') || '').trim();
+    if (!novelId || !name || seen.has(novelId)) return;
+    seen.add(novelId);
 
-  private async fetchHtml(
-    url: string,
-    referer = `${PC_BASE}/`,
-  ): Promise<string> {
-    const response = await this.ctx.fetch(url, {
-      headers: {
-        Referer: referer,
-      },
+    const imgEl = card.find('.TwoBox02_03 img').first();
+    const rawCover = imgEl.attr('data-original') || imgEl.attr('src');
+
+    novels.push({
+      title: name,
+      path: `/${novelId}.html`,
+      cover: normalizeCover(rawCover),
     });
-    if (!response.ok) {
-      throw new Error(`Faloo request failed (${url}): HTTP ${response.status}`);
+  });
+
+  return novels;
+}
+
+async function fetchSearch(
+  ctx: Context,
+  term: string,
+  pageNo: number,
+  searchType = '1',
+): Promise<Work[]> {
+  const encoded = encodeFalooSearch(term);
+  const url = `${PC_BASE}/l/0/${pageNo}.html?t=${encodeURIComponent(searchType)}&k=${encoded}`;
+  const html = await fetchHtml(ctx, url);
+  return parseNovelList(html);
+}
+
+async function browse(
+  ctx: Context,
+  pageNo: number,
+  filters: Values,
+  term: string,
+  latest: boolean,
+) {
+  if (!Number.isInteger(pageNo) || pageNo < 1) return [];
+
+  const keyword = term || String(filters.keyword || '').trim();
+  const searchType = (filters.searchType as string) || '1';
+  if (keyword) {
+    return fetchSearch(ctx, keyword, pageNo, searchType);
+  }
+
+  const category = (filters.category as string) || '0';
+  const letter = (filters.letter as string) || '0';
+  const length = (filters.length as string) || '0';
+  const status = (filters.status as string) || '0';
+  const sort =
+    latest && (!(filters.sort as string) || (filters.sort as string) === '1')
+      ? '0'
+      : (filters.sort as string) || '1';
+
+  const url = `${PC_BASE}/y_${category}_0_${letter}_${length}_${status}_${sort}_${pageNo}.html`;
+  const html = await fetchHtml(ctx, url);
+  return parseNovelList(html);
+}
+
+function stripChapterPrefix(rawTitle: string, novelName: string): string {
+  let cleaned = rawTitle.replace(/\r?\n[\s\S]*$/, '').trim();
+  if (novelName) {
+    if (cleaned.startsWith(`${novelName}:`)) {
+      cleaned = cleaned.slice(novelName.length + 1).trim();
+    } else if (cleaned.startsWith(`${novelName}：`)) {
+      cleaned = cleaned.slice(novelName.length + 1).trim();
+    } else if (cleaned.startsWith(`${novelName} `)) {
+      cleaned = cleaned.slice(novelName.length + 1).trim();
     }
-    const contentType = response.headers.get('content-type') || '';
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const charset =
-      contentType.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ||
-      utf8Decoder
-        .decode(bytes.subarray(0, 2048))
-        .match(/<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i)?.[1];
-    const hasUtf8Bom =
-      bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-    return hasUtf8Bom || /^utf-?8$/i.test(charset || '')
-      ? utf8Decoder.decode(bytes)
-      : decodeGbk(bytes);
   }
+  return cleaned;
+}
 
-  private parseNovelList(html: string): Work[] {
-    const $ = loadCheerio(html);
-    const novels: Work[] = [];
-    const seen = new Set<string>();
+function parseReleaseTime(rawTitle: string | undefined): string | undefined {
+  if (!rawTitle) return undefined;
+  const match = rawTitle.match(/更新[:：]\s*(\d{2,4})年(\d{1,2})月/);
+  if (!match) return undefined;
+  const year = match[1].length === 2 ? `20${match[1]}` : match[1];
+  const month = match[2].padStart(2, '0');
+  return Number(month) >= 1 && Number(month) <= 12
+    ? `${year}-${month}-01T00:00:00.000+08:00`
+    : undefined;
+}
 
-    $('.TwoBox02_02').each((_index, element) => {
-      const card = $(element);
-      const linkEl = card.find('.TwoBox02_08 a').first();
-      const href = linkEl.attr('href') || '';
-      const novelId = this.parseNovelId(href);
-      const name = (linkEl.text() || linkEl.attr('title') || '').trim();
-      if (!novelId || !name || seen.has(novelId)) return;
-      seen.add(novelId);
+function parseDirectoryChapters(
+  dirHtml: string,
+  novelName: string,
+): { chapters: Chapter[]; isCompleted: boolean } {
+  const $ = loadCheerio(dirHtml);
+  const isCompleted = /更新时间[:：]\s*已完结/.test(dirHtml);
+  const chapters: Chapter[] = [];
+  const seen = new Set<string>();
+  let inVipSection = false;
 
-      const imgEl = card.find('.TwoBox02_03 img').first();
-      const rawCover = imgEl.attr('data-original') || imgEl.attr('src');
-
-      novels.push({
-        title: name,
-        path: `/${novelId}.html`,
-        cover: this.normalizeCover(rawCover),
-      });
-    });
-
-    return novels;
-  }
-
-  private async fetchSearch(
-    term: string,
-    pageNo: number,
-    searchType = '1',
-  ): Promise<Work[]> {
-    const encoded = encodeFalooSearch(term);
-    const url = `${PC_BASE}/l/0/${pageNo}.html?t=${encodeURIComponent(searchType)}&k=${encoded}`;
-    const html = await this.fetchHtml(url);
-    return this.parseNovelList(html);
-  }
-
-  async browse(pageNo: number, filters: Values, term: string, latest: boolean) {
-    if (!Number.isInteger(pageNo) || pageNo < 1) return [];
-
-    const keyword = term || String(filters.keyword || '').trim();
-    const searchType = (filters.searchType as string) || '1';
-    if (keyword) {
-      return this.fetchSearch(keyword, pageNo, searchType);
-    }
-
-    const category = (filters.category as string) || '0';
-    const letter = (filters.letter as string) || '0';
-    const length = (filters.length as string) || '0';
-    const status = (filters.status as string) || '0';
-    const sort =
-      latest && (!(filters.sort as string) || (filters.sort as string) === '1')
-        ? '0'
-        : (filters.sort as string) || '1';
-
-    const url = `${PC_BASE}/y_${category}_0_${letter}_${length}_${status}_${sort}_${pageNo}.html`;
-    const html = await this.fetchHtml(url);
-    return this.parseNovelList(html);
-  }
-
-  private stripChapterPrefix(rawTitle: string, novelName: string): string {
-    let cleaned = rawTitle.replace(/\r?\n[\s\S]*$/, '').trim();
-    if (novelName) {
-      if (cleaned.startsWith(`${novelName}:`)) {
-        cleaned = cleaned.slice(novelName.length + 1).trim();
-      } else if (cleaned.startsWith(`${novelName}：`)) {
-        cleaned = cleaned.slice(novelName.length + 1).trim();
-      } else if (cleaned.startsWith(`${novelName} `)) {
-        cleaned = cleaned.slice(novelName.length + 1).trim();
+  $('.c_con_free, .c_con_viptitle, .c_con_vipdesc, .c_con_list').each(
+    (_index, element) => {
+      const el = $(element);
+      if (el.hasClass('c_con_free')) {
+        inVipSection = false;
+        return;
       }
-    }
-    return cleaned;
-  }
+      if (el.hasClass('c_con_viptitle') || el.hasClass('c_con_vipdesc')) {
+        inVipSection = true;
+        return;
+      }
 
-  private parseReleaseTime(rawTitle: string | undefined): string | undefined {
-    if (!rawTitle) return undefined;
-    const match = rawTitle.match(/更新[:：]\s*(\d{2,4})年(\d{1,2})月/);
-    if (!match) return undefined;
-    const year = match[1].length === 2 ? `20${match[1]}` : match[1];
-    const month = match[2].padStart(2, '0');
-    return Number(month) >= 1 && Number(month) <= 12
-      ? `${year}-${month}-01T00:00:00.000+08:00`
-      : undefined;
-  }
-
-  private parseDirectoryChapters(
-    dirHtml: string,
-    novelName: string,
-  ): { chapters: Chapter[]; isCompleted: boolean } {
-    const $ = loadCheerio(dirHtml);
-    const isCompleted = /更新时间[:：]\s*已完结/.test(dirHtml);
-    const chapters: Chapter[] = [];
-    const seen = new Set<string>();
-    let inVipSection = false;
-
-    $('.c_con_free, .c_con_viptitle, .c_con_vipdesc, .c_con_list').each(
-      (_index, element) => {
-        const el = $(element);
-        if (el.hasClass('c_con_free')) {
-          inVipSection = false;
-          return;
-        }
-        if (el.hasClass('c_con_viptitle') || el.hasClass('c_con_vipdesc')) {
-          inVipSection = true;
-          return;
-        }
-
-        el.find('a[href]').each((_idx, anchor) => {
-          const a = $(anchor);
-          const ids = this.parseChapterIds(a.attr('href') || '');
-          if (!ids) return;
-          const key = `${ids.novelId}_${ids.chapterId}`;
-          if (seen.has(key)) return;
-          seen.add(key);
-
-          const rawTitle = a.attr('title');
-          const textName = a.text().trim();
-          const titleName = rawTitle
-            ? this.stripChapterPrefix(rawTitle, novelName)
-            : '';
-          const baseName = textName || titleName;
-          if (!baseName) return;
-
-          chapters.push({
-            title: inVipSection ? `🔒 ${baseName}` : baseName,
-            path: `/${key}.html`,
-            releasedAt: this.parseReleaseTime(rawTitle),
-          });
-        });
-      },
-    );
-
-    return { chapters, isCompleted };
-  }
-
-  private parseFallbackTableChapters(
-    $: ReturnType<typeof loadCheerio>,
-    novelName: string,
-  ): Chapter[] {
-    const chapters: Chapter[] = [];
-    const seen = new Set<string>();
-
-    $('.DivTable').each((tableIndex, tableEl) => {
-      const table = $(tableEl);
-      table.find('a[href]').each((_idx, anchor) => {
+      el.find('a[href]').each((_idx, anchor) => {
         const a = $(anchor);
-        const ids = this.parseChapterIds(a.attr('href') || '');
+        const ids = parseChapterIds(a.attr('href') || '');
         if (!ids) return;
         const key = `${ids.novelId}_${ids.chapterId}`;
         if (seen.has(key)) return;
         seen.add(key);
 
-        const isVip = a.parent().hasClass('DivTd') || tableIndex > 0;
         const rawTitle = a.attr('title');
-        const fullFromTitle = rawTitle
-          ? this.stripChapterPrefix(rawTitle, novelName)
-          : '';
         const textName = a.text().trim();
-        const baseName = fullFromTitle || textName;
+        const titleName = rawTitle
+          ? stripChapterPrefix(rawTitle, novelName)
+          : '';
+        const baseName = textName || titleName;
         if (!baseName) return;
 
         chapters.push({
-          title: isVip ? `🔒 ${baseName}` : baseName,
+          title: inVipSection ? `🔒 ${baseName}` : baseName,
           path: `/${key}.html`,
-          releasedAt: this.parseReleaseTime(rawTitle),
+          releasedAt: parseReleaseTime(rawTitle),
         });
       });
-    });
+    },
+  );
 
-    return chapters;
+  return { chapters, isCompleted };
+}
+
+function parseFallbackTableChapters(
+  $: ReturnType<typeof loadCheerio>,
+  novelName: string,
+): Chapter[] {
+  const chapters: Chapter[] = [];
+  const seen = new Set<string>();
+
+  $('.DivTable').each((tableIndex, tableEl) => {
+    const table = $(tableEl);
+    table.find('a[href]').each((_idx, anchor) => {
+      const a = $(anchor);
+      const ids = parseChapterIds(a.attr('href') || '');
+      if (!ids) return;
+      const key = `${ids.novelId}_${ids.chapterId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      const isVip = a.parent().hasClass('DivTd') || tableIndex > 0;
+      const rawTitle = a.attr('title');
+      const fullFromTitle = rawTitle
+        ? stripChapterPrefix(rawTitle, novelName)
+        : '';
+      const textName = a.text().trim();
+      const baseName = fullFromTitle || textName;
+      if (!baseName) return;
+
+      chapters.push({
+        title: isVip ? `🔒 ${baseName}` : baseName,
+        path: `/${key}.html`,
+        releasedAt: parseReleaseTime(rawTitle),
+      });
+    });
+  });
+
+  return chapters;
+}
+
+async function details(ctx: Context, novelPath: string): Promise<Details> {
+  const novelId = parseNovelId(novelPath);
+  if (!novelId) {
+    throw new Error(`Invalid Faloo novel path: ${novelPath}`);
   }
 
-  async details(novelPath: string): Promise<Details> {
-    const novelId = this.parseNovelId(novelPath);
-    if (!novelId) {
-      throw new Error(`Invalid Faloo novel path: ${novelPath}`);
+  const detailUrl = `${PC_BASE}/${novelId}.html`;
+  const html = await fetchHtml(ctx, detailUrl);
+  const $ = loadCheerio(html);
+
+  const name = $('#novelName').first().text().trim() || `Faloo ${novelId}`;
+  const author =
+    $('.T-L-O-Z-Box1 a[href*="t=2"]').first().text().trim() ||
+    $('.T-L-O-Z-Box1 a[title]').first().text().trim() ||
+    undefined;
+
+  const rawCover =
+    $('.T-L-T-Img img.imgcss').first().attr('src') ||
+    $('.T-L-T-Img img').first().attr('src');
+  const cover = normalizeCover(rawCover);
+
+  const summaryLines: string[] = [];
+  $('.T-L-T-C-Box1 p').each((_index, element) => {
+    const text = $(element)
+      .text()
+      .replace(/[\u00a0\u3000]+/g, ' ')
+      .trim();
+    if (text) summaryLines.push(text);
+  });
+  const summary = summaryLines.length
+    ? summaryLines.join('\n')
+    : $('.T-L-T-C-Box1').first().text().trim() || undefined;
+
+  const genresSet = new Set<string>();
+  $('.T-R-T-Box2 a').each((_index, element) => {
+    const tag = $(element).text().trim();
+    if (tag) genresSet.add(tag);
+  });
+
+  const rawRating = parseFloat($('.T-L-O-You .fs35').first().text().trim());
+  const rating =
+    !Number.isNaN(rawRating) && rawRating > 0
+      ? Math.min(5, Math.round((rawRating / 2) * 100) / 100)
+      : undefined;
+
+  const dirHref =
+    $('.T-L-T-Img a[href*="html_"]').first().attr('href') ||
+    $('.T-L-T-C-Box2 a[href*="html_"]').first().attr('href');
+  const dirUrl = dirHref
+    ? normalizePcUrl(dirHref)
+    : `${PC_BASE}/html_${Math.floor(Number(novelId) / 1000)}_${novelId}/`;
+
+  let chapters: Chapter[] = [];
+  let isCompleted = false;
+
+  try {
+    const dirHtml = await fetchHtml(ctx, dirUrl, detailUrl);
+    const parsedDir = parseDirectoryChapters(dirHtml, name);
+    chapters = parsedDir.chapters;
+    isCompleted = parsedDir.isCompleted;
+  } catch (error) {
+    if (ctx.signal.aborted) throw error;
+    // Fall back to the chapter table embedded in the main novel page
+  }
+
+  if (!chapters.length) {
+    chapters = parseFallbackTableChapters($, name);
+  }
+
+  return {
+    layout: ChapterLayout.Flat,
+    title: name,
+    path: `/${novelId}.html`,
+    cover,
+    authors: author ? [author] : [],
+    summary,
+    genres: [...genresSet],
+    ratingOutOfFive: rating,
+    status: isCompleted ? WorkStatus.Completed : WorkStatus.Ongoing,
+    chapters,
+  };
+}
+
+async function chapter(
+  ctx: Context,
+  chapterPath: string,
+): Promise<ChapterResult> {
+  const ids = parseChapterIds(chapterPath);
+  if (!ids) {
+    throw new Error(`Invalid Faloo chapter path: ${chapterPath}`);
+  }
+
+  const chapterUrl = `${PC_BASE}/${ids.novelId}_${ids.chapterId}.html`;
+  const html = await fetchHtml(
+    ctx,
+    chapterUrl,
+    `${PC_BASE}/${ids.novelId}.html`,
+  );
+  const $ = loadCheerio(html);
+  const contentEl = $('.noveContent').first();
+
+  if (!contentEl.length) {
+    throw new Error('Faloo chapter container (.noveContent) was not found');
+  }
+
+  contentEl.find('script, style').remove();
+  const accessText = contentEl.text().trim();
+  const remainingText = accessText.replace(
+    /您还没有登录|请登录后[在再]继续阅读|升级VIP会员/g,
+    '',
+  );
+  // Bare access notices are checkpoints; mentions of VIP inside prose are not.
+  const hasCheckpointUi =
+    contentEl.find('.c_c1, .c_c3, .c_c4').length > 0 ||
+    (remainingText !== accessText && /^[\s，,。.!！]*$/.test(remainingText));
+
+  contentEl.find('.c_c1, .c_c3, .c_c4').remove();
+  const parts: string[] = [];
+  let pendingText = '';
+  const flushText = () => {
+    for (const line of pendingText.split('\n')) {
+      const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
+      if (text) {
+        parts.push(`<p>${escapeHtml(text)}</p>`);
+      }
     }
-
-    const detailUrl = `${PC_BASE}/${novelId}.html`;
-    const html = await this.fetchHtml(detailUrl);
-    const $ = loadCheerio(html);
-
-    const name = $('#novelName').first().text().trim() || `Faloo ${novelId}`;
-    const author =
-      $('.T-L-O-Z-Box1 a[href*="t=2"]').first().text().trim() ||
-      $('.T-L-O-Z-Box1 a[title]').first().text().trim() ||
-      undefined;
-
-    const rawCover =
-      $('.T-L-T-Img img.imgcss').first().attr('src') ||
-      $('.T-L-T-Img img').first().attr('src');
-    const cover = this.normalizeCover(rawCover);
-
-    const summaryLines: string[] = [];
-    $('.T-L-T-C-Box1 p').each((_index, element) => {
-      const text = $(element)
-        .text()
-        .replace(/[\u00a0\u3000]+/g, ' ')
-        .trim();
-      if (text) summaryLines.push(text);
-    });
-    const summary = summaryLines.length
-      ? summaryLines.join('\n')
-      : $('.T-L-T-C-Box1').first().text().trim() || undefined;
-
-    const genresSet = new Set<string>();
-    $('.T-R-T-Box2 a').each((_index, element) => {
-      const tag = $(element).text().trim();
-      if (tag) genresSet.add(tag);
-    });
-
-    const rawRating = parseFloat($('.T-L-O-You .fs35').first().text().trim());
-    const rating =
-      !Number.isNaN(rawRating) && rawRating > 0
-        ? Math.min(5, Math.round((rawRating / 2) * 100) / 100)
-        : undefined;
-
-    const dirHref =
-      $('.T-L-T-Img a[href*="html_"]').first().attr('href') ||
-      $('.T-L-T-C-Box2 a[href*="html_"]').first().attr('href');
-    const dirUrl = dirHref
-      ? this.normalizePcUrl(dirHref)
-      : `${PC_BASE}/html_${Math.floor(Number(novelId) / 1000)}_${novelId}/`;
-
-    let chapters: Chapter[] = [];
-    let isCompleted = false;
-
-    try {
-      const dirHtml = await this.fetchHtml(dirUrl, detailUrl);
-      const parsedDir = this.parseDirectoryChapters(dirHtml, name);
-      chapters = parsedDir.chapters;
-      isCompleted = parsedDir.isCompleted;
-    } catch {
-      // Fall back to the chapter table embedded in the main novel page
+    pendingText = '';
+  };
+  const visit = (node: ReturnType<typeof contentEl.contents>[number]) => {
+    if (node.type === 'text') {
+      pendingText += node.data;
+      return;
     }
-
-    if (!chapters.length) {
-      chapters = this.parseFallbackTableChapters($, name);
+    if (!('tagName' in node)) return;
+    if (node.tagName === 'img') {
+      const src = normalizePcUrl(
+        node.attribs['data-original'] || node.attribs.src || '',
+      );
+      if (src && !/\/novel2\//i.test(src)) {
+        flushText();
+        parts.push(`<img src="${escapeAttr(src)}" />`);
+      }
+      return;
     }
+    const isBlock = /^(?:p|div|section|article|h[1-6]|li|blockquote|br)$/.test(
+      node.tagName,
+    );
+    if (isBlock) flushText();
+    for (const child of node.children) visit(child);
+    if (isBlock) flushText();
+  };
+  for (const node of contentEl.contents().toArray()) visit(node);
+  flushText();
 
+  const contentHtml = parts.join('');
+  if (hasCheckpointUi) {
     return {
-      layout: ChapterLayout.Flat,
-      title: name,
-      path: `/${novelId}.html`,
-      cover,
-      authors: author ? [author] : [],
-      summary,
-      genres: [...genresSet],
-      ratingOutOfFive: rating,
-      status: isCompleted ? WorkStatus.Completed : WorkStatus.Ongoing,
-      chapters,
+      state: ChapterState.Checkpoint,
+      contentType: ContentType.Novel,
+      html:
+        contentHtml +
+        '<p>此章节为VIP付费章节，请在飞卢小说网登录并订阅后阅读。</p>' +
+        '<p>This VIP chapter requires logging into Faloo and subscribing to read.</p>',
+      message: 'VIP chapter requires Faloo login and subscription',
+      noCache: true,
+      noPrefetch: true,
     };
   }
 
-  async chapter(chapterPath: string): Promise<ChapterResult> {
-    const ids = this.parseChapterIds(chapterPath);
-    if (!ids) {
-      throw new Error(`Invalid Faloo chapter path: ${chapterPath}`);
-    }
-
-    const chapterUrl = `${PC_BASE}/${ids.novelId}_${ids.chapterId}.html`;
-    const html = await this.fetchHtml(
-      chapterUrl,
-      `${PC_BASE}/${ids.novelId}.html`,
-    );
-    const $ = loadCheerio(html);
-    const contentEl = $('.noveContent').first();
-
-    if (!contentEl.length) {
-      throw new Error('Faloo chapter container (.noveContent) was not found');
-    }
-
-    contentEl.find('script, style').remove();
-    const accessText = contentEl.text().trim();
-    const remainingText = accessText.replace(
-      /您还没有登录|请登录后[在再]继续阅读|升级VIP会员/g,
-      '',
-    );
-    // Bare access notices are checkpoints; mentions of VIP inside prose are not.
-    const hasCheckpointUi =
-      contentEl.find('.c_c1, .c_c3, .c_c4').length > 0 ||
-      (remainingText !== accessText && /^[\s，,。.!！]*$/.test(remainingText));
-
-    contentEl.find('.c_c1, .c_c3, .c_c4').remove();
-    const parts: string[] = [];
-    let pendingText = '';
-    const flushText = () => {
-      for (const line of pendingText.split('\n')) {
-        const text = line.replace(/[\u00a0\u3000]+/g, ' ').trim();
-        if (text) {
-          parts.push(`<p>${escapeHtml(text)}</p>`);
-        }
-      }
-      pendingText = '';
+  if (contentHtml) {
+    return {
+      state: ChapterState.Ready,
+      contentType: ContentType.Novel,
+      html: contentHtml,
     };
-    const visit = (node: ReturnType<typeof contentEl.contents>[number]) => {
-      if (node.type === 'text') {
-        pendingText += node.data;
-        return;
-      }
-      if (!('tagName' in node)) return;
-      if (node.tagName === 'img') {
-        const src = this.normalizePcUrl(
-          node.attribs['data-original'] || node.attribs.src || '',
-        );
-        if (src && !/\/novel2\//i.test(src)) {
-          flushText();
-          parts.push(`<img src="${escapeAttr(src)}" />`);
-        }
-        return;
-      }
-      const isBlock =
-        /^(?:p|div|section|article|h[1-6]|li|blockquote|br)$/.test(
-          node.tagName,
-        );
-      if (isBlock) flushText();
-      for (const child of node.children) visit(child);
-      if (isBlock) flushText();
-    };
-    for (const node of contentEl.contents().toArray()) visit(node);
-    flushText();
-
-    const contentHtml = parts.join('');
-    if (hasCheckpointUi) {
-      return {
-        state: ChapterState.Checkpoint,
-        contentType: ContentType.Novel,
-        html:
-          contentHtml +
-          '<p>此章节为VIP付费章节，请在飞卢小说网登录并订阅后阅读。</p>' +
-          '<p>This VIP chapter requires logging into Faloo and subscribing to read.</p>',
-        message: 'VIP chapter requires Faloo login and subscription',
-        noCache: true,
-        noPrefetch: true,
-      };
-    }
-
-    if (contentHtml) {
-      return {
-        state: ChapterState.Ready,
-        contentType: ContentType.Novel,
-        html: contentHtml,
-      };
-    }
-
-    throw new Error('Faloo chapter content was empty or unavailable');
   }
 
-  resolveUrl(path: string, isNovel = true): string {
-    if (isNovel) {
-      const novelId = this.parseNovelId(path);
-      if (novelId) return `${PC_BASE}/${novelId}.html`;
-    }
-    const chapterIds = this.parseChapterIds(path);
-    if (chapterIds) {
-      return `${PC_BASE}/${chapterIds.novelId}_${chapterIds.chapterId}.html`;
-    }
-    return this.normalizePcUrl(path);
+  throw new Error('Faloo chapter content was empty or unavailable');
+}
+
+function resolveUrl(path: string, isNovel = true): string {
+  if (isNovel) {
+    const novelId = parseNovelId(path);
+    if (novelId) return `${PC_BASE}/${novelId}.html`;
   }
+  const chapterIds = parseChapterIds(path);
+  if (chapterIds) {
+    return `${PC_BASE}/${chapterIds.novelId}_${chapterIds.chapterId}.html`;
+  }
+  return normalizePcUrl(path);
 }
 
 async function listing(
@@ -492,12 +501,7 @@ async function listing(
   query = '',
   latest = false,
 ) {
-  const items = await new Faloo(ctx).browse(
-    page,
-    filters,
-    query.trim(),
-    latest,
-  );
+  const items = await browse(ctx, page, filters, query.trim(), latest);
   return { items, hasNextPage: items.length > 0 };
 }
 export default definePlugin(
@@ -505,7 +509,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'faloo.com',
     name: 'Faloo',
-    version: '1.1.2',
+    version: '1.1.3',
     baseUrl: 'https://www.faloo.com',
     assets: { icon: 'icon.png' },
     imageRequestInit: {
@@ -624,11 +628,10 @@ export default definePlugin(
     },
     search: ({ ctx, page, filters, query }) =>
       listing(ctx, page, filters, query),
-    details: ({ ctx, path }) => new Faloo(ctx).details(path),
+    details: ({ ctx, path }) => details(ctx, path),
 
-    chapter: ({ ctx, path }) => new Faloo(ctx).chapter(path),
-    resolveUrl: ({ ctx, path, kind }) =>
-      new Faloo(ctx).resolveUrl(path, kind === 'work'),
+    chapter: ({ ctx, path }) => chapter(ctx, path),
+    resolveUrl: ({ path, kind }) => resolveUrl(path, kind === 'work'),
   },
   events => {
     events.handle(

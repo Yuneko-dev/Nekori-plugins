@@ -10,8 +10,11 @@
 Dùng Node.js 24, Git, Corepack và npm. Chỉ cần clone kho plugin và chạy
 `npm run setup` ở thư mục gốc. Lệnh này tự tải NekoriAPI và NekoriReader từ
 GitHub theo hai commit `nekoriRevisions` trong [package.json](../package.json),
-build trong `.nekori/` rồi cài và kiểm tra các gói. Chạy lại khi đổi commit
-phụ thuộc hoặc lockfile. Dùng `npm run build` để tạo danh mục V3. Nếu chỉ
+build trong `.nekori/` rồi cài và kiểm tra các gói. Khi chạy `npm run dev`
+hoặc `npm run build`, Git dùng lại commit có sẵn hoặc tải đúng SHA còn thiếu
+và build lại gói bị lệch. Nếu cần cài lại Reader, công cụ có thể chạy `npm ci`.
+Hãy lưu các thay đổi trong `.nekori/` trước khi chuyển commit. `npm run check:pins`
+chỉ kiểm tra. Dùng `npm run build` để tạo danh mục V3. Nếu chỉ
 cần build như CI, thay `npm run setup` bằng `npm run setup:ci` để bỏ qua bước
 tải Electron.
 

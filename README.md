@@ -34,12 +34,17 @@ npm run build
 `setup` fetches the NekoriAPI and NekoriReader GitHub commits pinned under
 `nekoriRevisions` in [package.json](package.json) into the ignored `.nekori/`
 directory. It builds the API with Corepack's pnpm, packs the reader, runs
-`npm ci`, links the SDK and verifies both dependencies. Rerun setup after a
-pin or lockfile change. A bare `npm ci` removes the SDK link. For a headless
+`npm ci`, links the SDK and verifies both dependencies. Rerun setup after changing other
+npm dependencies. A bare `npm ci` removes the SDK link. For a headless
 build, use `npm run setup:ci` instead of `npm run setup`, as in
 [CI](.github/actions/setup-v3/action.yml); this skips Electron's postinstall.
 
-Run `npm run dev` on a graphical desktop to open Electron.
+Run `npm run dev` on a graphical desktop to open Electron. Local dev and build
+commands automatically switch clean checkouts to the commits in this checkout's
+`package.json`. They reuse local Git objects, fetch missing commits and rebuild
+stale dependencies. Reinstalling the reader can run `npm ci`. A push to an
+upstream branch alone never changes these pins. Save tracked and untracked
+edits in `.nekori/` before switching revisions.
 
 For the offline exercises, first [enable Template](docs/quickstart.md#try-the-built-in-source),
 then select **Nekori V3 · Mẫu thực hành** (`template.id`). Search for `trời`
@@ -47,7 +52,7 @@ and open **Bầu trời tháng tư**, chapter 1. Restart the dev
 command after changing a plugin or asset. The Vite renderer needs Electron;
 there is no standalone browser playground.
 
-`npm run check:pins` checks Git revisions and tracked edits, the API link and
+`npm run check:pins` is read-only. It checks Git revisions, edits, the API link and
 SDK fingerprint, the reader tarball's lockfile integrity and installed files.
 For local SDK development, edit `.nekori/api`, run `npm run setup:api`, then
 `npm run dev:local-api` to skip only the API Git check. Save edits outside
@@ -73,7 +78,7 @@ For local integration checks with Electron installed, run `npm run test:checks`
 
 | Command (`npm run …`) | Result |
 | --- | --- |
-| `build:prepare` | Check pins, build the reader client, clean/regenerate multisrc, then build plugins and assets. |
+| `build:prepare` | Sync local pins or verify CI pins, build the reader client, clean/regenerate multisrc, then build plugins and assets. |
 | `build:plugins` | Bundle active sources to `.js/plugins/<language>/<folder>.js` and write `.js/entries.json` for Electron. |
 | `build:assets` or `build:webviews` | Read existing bundles; copy icons/CSS and bundle reader JS into `public/static/`. |
 | `build:manifest` | Read existing bundles; write `.dist/index.json` and `.dist/index.min.json`. |

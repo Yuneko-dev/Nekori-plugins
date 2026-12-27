@@ -47,7 +47,7 @@
     "prepare": "husky",
     "build:assets": "node scripts/build-webviews.js",
     "check:pins": "node scripts/check-nekori-pins.js",
-    "build:prepare": "npm run check:pins && npm run build:reader && npm run clean:multisrc && npm run build:multisrc && npm run build:plugins && npm run build:assets",
+    "build:prepare": "npm run check:pins -- --sync && npm run build:reader && npm run clean:multisrc && npm run build:multisrc && npm run build:plugins && npm run build:assets",
     "test:build": "node scripts/check-plugin-assets.js",
     "check:plugins": "node scripts/v3-dev.js check:plugins:v3",
     "check:plugins:v3": "npm run build:prepare && node scripts/check-plugins.js",

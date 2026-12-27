@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,73 @@ const fixture = [
   'renderHomepage() { return []; }, details() {}, chapter() {},',
   '}, events => { events.handle(NekoriEvents.HomepageAction, () => ({items:[],hasNextPage:false})); });',
 ].join('\n');
+
+test('revision setup corrects clean pins only after checking both working trees', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nekori-pins-'));
+  t.after(() => {
+    if (
+      fs.realpathSync(root) !==
+      path.join(fs.realpathSync(os.tmpdir()), path.basename(root))
+    )
+      throw new Error('Unexpected test path');
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const git = (key, ...args) =>
+    execFileSync('git', args, {
+      cwd: path.join(root, '.nekori', key),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim();
+  const previous = {};
+  const pins = {};
+  for (const key of ['api', 'reader']) {
+    const dir = path.join(root, '.nekori', key);
+    fs.mkdirSync(dir, { recursive: true });
+    git(key, 'init', '--quiet');
+    git(key, 'config', 'user.name', 'Pin fixture');
+    git(key, 'config', 'user.email', 'fixture@example.invalid');
+    git(key, 'config', 'commit.gpgsign', 'false');
+    fs.writeFileSync(path.join(dir, 'revision.txt'), 'previous');
+    git(key, 'add', 'revision.txt');
+    git(key, 'commit', '--quiet', '-m', 'previous');
+    previous[key] = git(key, 'rev-parse', 'HEAD');
+    git(key, 'commit', '--quiet', '--allow-empty', '-m', 'pinned');
+    pins[key] = git(key, 'rev-parse', 'HEAD');
+    git(key, 'checkout', '--quiet', '--detach', previous[key]);
+  }
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ nekoriRevisions: pins }),
+  );
+  const run = script =>
+    execFileSync(
+      process.execPath,
+      [fileURLToPath(new URL('./' + script + '.js', import.meta.url))],
+      { cwd: root, encoding: 'utf8', stdio: 'pipe' },
+    );
+  function assertHeads(expected) {
+    for (const key of ['api', 'reader'])
+      assert.equal(git(key, 'rev-parse', 'HEAD'), expected[key]);
+  }
+  assert.throws(() => run('check-nekori-pins'), /expected .*Run npm run setup/);
+  assertHeads(previous);
+  run('prepare-nekori');
+  assertHeads(pins);
+  for (const key of ['api', 'reader'])
+    git(key, 'checkout', '--quiet', '--detach', previous[key]);
+  for (const name of ['untracked.txt', 'revision.txt']) {
+    const file = path.join(root, '.nekori/reader', name);
+    fs.writeFileSync(file, 'local edits');
+    assert.throws(
+      () => run('prepare-nekori'),
+      /Save your edits in .nekori\/reader/,
+    );
+    assertHeads(previous);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'local edits');
+    if (name === 'revision.txt') git('reader', 'restore', name);
+    else fs.unlinkSync(file);
+  }
+});
 
 test('V3-only publication is scoped to current bundles, never a stale legacy feed', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nekori-v3-release-'));

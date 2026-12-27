@@ -388,7 +388,10 @@ async function details(ctx: Context, novelPath: string): Promise<Details> {
       '/webcommon/chapter/getMChapterInfo',
       new URLSearchParams({ bookId, chapterId: firstChapterId }),
       referer,
-    ).catch(() => undefined);
+    ).catch(error => {
+      if (ctx.signal.aborted) throw error;
+      return undefined;
+    });
     if (chapterData && isRecord(chapterData.bookInfo)) {
       bookInfo = chapterData.bookInfo;
     }

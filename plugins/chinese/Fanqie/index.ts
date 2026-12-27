@@ -36,6 +36,8 @@ const LIBRARY_PAGE_SIZE = 18;
 const BOOK_INFO_CONCURRENCY = 4;
 const SEARCH_PAGE_SIZE = 10;
 const READABLE_GENRES = new Set(['0', '6', '7', '8', '204']);
+const CHAPTER_SOURCE_DIRECT = 'fanqienovel.com';
+const CHAPTER_SOURCE_PROXY = 'proxy';
 const PROXY_WATERMARK_RE =
   /禁止传播直链|书源防失联|本书源属于|提供免费阅读服务|偷接口|谨防上当受骗|发现有倒狗/;
 
@@ -410,7 +412,16 @@ async function fetchFromProxy(
           const attempt = renderProxyPayload(payload, itemId);
           if (attempt.result) {
             preferredProxy = proxy;
-            return attempt;
+            return {
+              result: {
+                ...attempt.result,
+                html: withChapterSourceNote(
+                  ctx,
+                  attempt.result.html ?? '',
+                  CHAPTER_SOURCE_PROXY,
+                ),
+              },
+            };
           }
           proxyError = attempt.error || 'Proxy returned empty chapter content';
           break;
@@ -474,6 +485,15 @@ function renderProxyPayload(
       html,
     },
   };
+}
+
+function withChapterSourceNote(
+  ctx: Context,
+  html: string,
+  source: string,
+): string {
+  if (ctx.settings.fanqieShowChapterSource === false) return html;
+  return `<p>Chương này được tải từ nguồn ${source}</p>${html}`;
 }
 
 function getRetryCount(value: unknown, fallback: number, max: number): number {
@@ -591,7 +611,8 @@ async function fetchPlainBookInfo(
       `${SITE}/page/${bookId}`,
     );
     return isRecord(payload.data) ? payload.data : undefined;
-  } catch {
+  } catch (error) {
+    if (ctx.signal.aborted) throw error;
     return undefined;
   }
 }
@@ -908,7 +929,10 @@ async function details(ctx: Context, novelPath: string): Promise<Details> {
       ctx,
       `${SITE}/api/reader/directory/detail?bookId=${bookId}`,
       pageUrl,
-    ).catch(() => undefined);
+    ).catch(error => {
+      if (ctx.signal.aborted) throw error;
+      return undefined;
+    });
     const dirData =
       dirPayload && isRecord(dirPayload.data) ? dirPayload.data : undefined;
     chapters = extractChaptersFromVolumes(
@@ -1149,7 +1173,7 @@ async function chapter(
   return {
     state: ChapterState.Ready,
     contentType: ContentType.Novel,
-    html: contentHtml,
+    html: withChapterSourceNote(ctx, contentHtml, CHAPTER_SOURCE_DIRECT),
   };
 }
 
@@ -1257,6 +1281,18 @@ export default definePlugin(
       ];
     },
     getSettings: ({ savedSettings }) => [
+      {
+        type: InputType.Group,
+        label: 'Hiển thị chương',
+        children: [
+          {
+            key: 'fanqieShowChapterSource',
+            label: 'Hiển thị dòng nguồn tải chương ở đầu chương',
+            type: InputType.Switch,
+            defaultValue: true,
+          },
+        ],
+      },
       {
         type: InputType.Group,
         label: 'Máy chủ proxy',

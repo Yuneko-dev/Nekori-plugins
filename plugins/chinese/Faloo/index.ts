@@ -19,7 +19,7 @@ import { load as loadCheerio } from 'cheerio';
 import { decodeGbk } from './gbk';
 
 const PC_BASE = 'https://b.faloo.com';
-const utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+const utf8Decoder = new TextDecoder('utf-8');
 
 const LETTER_OPTIONS = [
   { label: '不限 (Any)', value: '0' },
@@ -362,7 +362,8 @@ async function details(ctx: Context, novelPath: string): Promise<Details> {
     const parsedDir = parseDirectoryChapters(dirHtml, name);
     chapters = parsedDir.chapters;
     isCompleted = parsedDir.isCompleted;
-  } catch {
+  } catch (error) {
+    if (ctx.signal.aborted) throw error;
     // Fall back to the chapter table embedded in the main novel page
   }
 

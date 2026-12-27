@@ -5,6 +5,7 @@ import {
   ContentType,
   type Context,
   definePlugin,
+  delay,
   HomepageType,
   InputType,
   NekoriEvents,
@@ -146,13 +147,22 @@ function workPage(ctx: Context, $: Document, page: number, search = false) {
       : Number(url.pathname.match(/\/index_(\d+)\.html$/)?.[1] || 1);
     return number > page;
   });
-  return { items: parseWorks(ctx, $), hasNextPage };
+  const items = parseWorks(ctx, $);
+  return { items, hasNextPage: items.length > 0 && hasNextPage };
 }
 
 async function browse(ctx: Context, category: string, page: number) {
   const path = `/${category}/${page === 1 ? '' : `index_${page}.html`}`;
   const { $ } = await document(ctx, path);
   return workPage(ctx, $, page);
+}
+
+function searchNotice($: Document) {
+  if ($('title').text().trim() !== '信息提示') return undefined;
+  return (
+    $('body b').first().text().trim() ||
+    'The website returned a search notice. Please try again later.'
+  );
 }
 
 async function search(
@@ -168,16 +178,22 @@ async function search(
 
   // Repeat the POST for independent later-page access, including after reload.
   // EmpireCMS returns a searchid in the redirect and zero-based result links.
-  const first = await document(
-    ctx,
-    '/e/search/index.php',
-    `keyboard=${encodeGbkForm(term)}&show=title&classid=${category}`,
-  );
-  if (
-    first.$('title').text().trim() === '信息提示' &&
-    first.$('body').text().includes('没有搜索到相关的内容')
-  ) {
-    return { items: [], hasNextPage: false };
+  const body = `keyboard=${encodeGbkForm(term)}&show=title&classid=${category}`;
+  let first = await document(ctx, '/e/search/index.php', body);
+  let notice = searchNotice(first.$);
+  // Native hosts retain EmpireCMS's last-search cookie across requests/reloads.
+  // A rapid page-2 POST receives HTTP 200 with a five-second cooldown notice.
+  // Respect it without clearing cookies or slowing ordinary chapter requests.
+  if (notice && /搜索.*间隔|间隔.*搜索/.test(notice)) {
+    await delay(5500, ctx.signal);
+    first = await document(ctx, '/e/search/index.php', body);
+    notice = searchNotice(first.$);
+  }
+  if (notice) {
+    if (notice.includes('没有搜索到相关的内容')) {
+      return { items: [], hasNextPage: false };
+    }
+    throw new Error(`QBTR: ${notice}`);
   }
   const firstPage = workPage(ctx, first.$, 1, true);
   if (page === 1) return firstPage;

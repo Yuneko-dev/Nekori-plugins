@@ -7,6 +7,8 @@ import process from 'node:process';
 import test from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 
+import { planAssets } from './build-webviews.js';
+
 const fixture = [
   'import { definePlugin, NekoriEvents } from "@nekori/api/plugin";',
   'export default definePlugin({',
@@ -122,7 +124,13 @@ test('V3-only publication is scoped to current bundles, never a stale legacy fee
   }
   const dir = 'plugins/english/Fixture/';
   write(dir + 'index.ts', fixture);
+  const sample = {
+    dir: path.join(root, dir),
+    plugin: { assets: { icon: 'icon.png' } },
+  };
+  assert.throws(() => planAssets([sample]), /missing icon source/);
   write(dir + 'icon.png', 'test icon');
+  assert.throws(() => planAssets([sample, sample]), /asset collision/);
   write(dir + 'webview/index.ts', 'console.log("fixture");');
   write(dir + 'webview/style.css', 'body{}');
   write('.dist/plugins.min.json', 'legacy');

@@ -1,101 +1,99 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const pluginId = 'yuneko.m3uplayer';
-const pluginScript = path.join(root, 'scripts', 'check-plugins.js');
+const root = path.resolve(import.meta.dirname, '..');
+const pluginId = 'checker.fixture';
 fs.mkdirSync(path.join(root, '.js'), { recursive: true });
-const tempDir = fs.mkdtempSync(
-  path.join(root, '.js', 'plugin-check-regression-'),
-);
-const playlist = [
-  '#EXTM3U',
-  '#EXTINF:-1 tvg-id="demo" group-title="Demo",Regression Channel',
-  'https://example.com/regression.m3u8',
-  '',
-].join('\n');
+const tempDir = fs.mkdtempSync(path.join(root, '.js/plugin-check-regression-'));
+const pluginScript = path.join(tempDir, 'scripts', 'check-plugins.js');
+const work = '/work//opaque#fragment';
+const chapter = work + '/chapter';
+const method = (result, name) =>
+  result.methods.find(item => item.method === name);
+const assertStatus = (result, name, status) =>
+  assert.equal(method(result, name)?.status, status, name);
 
-const server = http.createServer((request, response) => {
-  if (request.url === '/redirect.m3u') {
-    response.writeHead(302, { location: '/valid.m3u' }).end();
-    return;
+function main() {
+  // Exercise the unchanged CLI in its own workspace, never replacing local bundles/indexes.
+  for (const file of [
+    'package.json',
+    'tsconfig.json',
+    'vite.config.ts',
+    'index.html',
+    'scripts/check-plugins.js',
+    'scripts/check-network.js',
+    'scripts/plugin-build-utils.js',
+    'scripts/build-plugins.js',
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(tempDir, file)), { recursive: true });
+    fs.copyFileSync(path.join(root, file), path.join(tempDir, file));
   }
-  if (request.url === '/empty.m3u') {
-    response.writeHead(200, { 'content-type': 'application/x-mpegurl' });
-    response.end('#EXTM3U\n');
-    return;
-  }
-  if (request.url === '/malformed.m3u') {
-    response.writeHead(200, { 'content-type': 'text/plain' });
-    response.end('this is not an m3u playlist');
-    return;
-  }
-  response.writeHead(200, { 'content-type': 'application/x-mpegurl' });
-  response.end(playlist);
-});
+  for (const dir of ['src', 'electron'])
+    fs.cpSync(path.join(root, dir), path.join(tempDir, dir), {
+      recursive: true,
+      filter: source => path.basename(source) !== 'dist-electron',
+    });
+  const sourceDir = path.join(tempDir, 'plugins', 'english', 'Checker');
+  fs.mkdirSync(sourceDir, { recursive: true });
+  fs.copyFileSync(
+    path.join(root, 'scripts/fixtures/checker-plugin.js'),
+    path.join(sourceDir, 'index.ts'),
+  );
+  assert.equal(runProcess(['scripts/build-plugins.js']), 0);
 
-async function main() {
-  if (!process.env.NEKORI_SKIP_BUILD) await buildPlugins();
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  await runCase('valid', `http://127.0.0.1:${port}/redirect.m3u`, result => {
-    const expected = [
+  runCase('valid', result => {
+    for (const name of [
       'homepage',
       'homepageAction',
       'search',
       'details',
+      'getChapterPage',
       'chapter',
-    ];
-    for (const method of expected) assertStatus(result, method, 'passed');
-    assertStatus(result, 'resolveUrl:work', 'passed');
-    assertStatus(result, 'resolveUrl:chapter', 'passed');
-    if (result.status !== 'passed')
-      throw new Error(`valid case overall status: ${result.status}`);
-    assert.ok(result.methods.find(m => m.method === 'search').args);
+      'resolveUrl:work',
+      'resolveUrl:chapter',
+    ])
+      assertStatus(result, name, 'passed');
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(method(result, 'getChapterPage').args, [
+      { path: work, page: 2 },
+    ]);
+    assert.deepEqual(method(result, 'chapter').args, [{ path: chapter, work }]);
+    for (const kind of ['work', 'chapter'])
+      assert.deepEqual(method(result, 'resolveUrl:' + kind).args, [
+        { path: kind === 'work' ? work : chapter, kind },
+      ]);
   });
-  await runCase('empty', `http://127.0.0.1:${port}/empty.m3u`, result => {
-    if (result.status === 'passed')
-      throw new Error('empty playlist unexpectedly passed');
+  runCase('empty', result => {
+    assert.equal(result.status, 'needs_attention');
     assertStatus(result, 'homepageAction', 'empty');
+    assertStatus(result, 'details', 'skipped');
   });
-  await runCase(
-    'malformed',
-    `http://127.0.0.1:${port}/malformed.m3u`,
-    result => {
-      if (result.status === 'passed')
-        throw new Error('malformed playlist unexpectedly passed');
-      if (!['failed', 'blocked', 'needs_attention'].includes(result.status)) {
-        throw new Error(`malformed case did not fail: ${result.status}`);
-      }
-    },
-  );
+  runCase('failure', result => {
+    assert.equal(result.status, 'needs_attention');
+    assertStatus(result, 'homepageAction', 'failed');
+  });
   const argsPath = path.join(tempDir, 'args.json');
-  const novelPath =
-    '/m3u?url=https%3A%2F%2Fexample.com%2Fvideo.m3u8&name=Debug';
-  fs.writeFileSync(argsPath, '\uFEFF' + JSON.stringify([{ path: novelPath }]));
-  await runCase(
+  fs.writeFileSync(argsPath, '\uFEFF' + JSON.stringify([{ path: work }]));
+  runCase(
     'direct',
-    `http://127.0.0.1:${port}/valid.m3u`,
     result => {
       assert.equal(result.mode, 'single_method');
       assert.equal(result.methods.length, 1);
       assertStatus(result, 'details', 'passed');
-      assert.deepEqual(result.methods[0].args, [{ path: novelPath }]);
+      assert.deepEqual(result.methods[0].args, [{ path: work }]);
     },
     ['--method', 'details', '--args-file', argsPath, '--debug'],
     0,
   );
-  await runCase(
+  runCase(
     'direct-error',
-    `http://127.0.0.1:${port}/valid.m3u`,
     result => {
+      assert.equal(result.status, 'needs_attention');
       assertStatus(result, 'details', 'failed');
-      assert.ok(result.methods[0].stack);
+      assert.match(result.methods[0].stack, /fixture failure/);
       assert.ok(!JSON.stringify(result).includes('regression-secret'));
     },
     [
@@ -107,64 +105,45 @@ async function main() {
     ],
     1,
   );
-  const invalidArgsCode = await runProcess(
-    process.execPath,
-    [pluginScript, '--plugin', pluginId, '--method', 'details', '--args', '{}'],
-    true,
-  );
-  assert.equal(invalidArgsCode, 1);
-  assert.equal(
-    await runProcess(
-      process.execPath,
-      [pluginScript, '--plugin', pluginId, '--args', '[]'],
-      true,
-    ),
-    1,
-  );
-  fs.writeFileSync(
-    argsPath,
-    JSON.stringify([{ path: novelPath, work: novelPath }]),
-  );
-  await runCase(
+  for (const args of [
+    ['--method', 'details', '--args', '{}'],
+    ['--args', '[]'],
+  ])
+    assert.equal(runProcess([pluginScript, '--plugin', pluginId, ...args]), 1);
+  fs.writeFileSync(argsPath, JSON.stringify([{ path: chapter, work }]));
+  runCase(
     'direct-chapter',
-    `http://127.0.0.1:${port}/valid.m3u`,
     result => {
       assertStatus(result, 'chapter', 'passed');
-      assert.equal(result.methods[0].result.contentType, 'video');
-      assert.equal(result.methods[0].result.state, 'ready');
-      assert.equal(result.methods[0].result.noCache, true);
-      assert.equal(result.methods[0].result.noPrefetch, true);
-      assert.equal(result.methods[0].result.html.type, 'string');
-      assert.ok(result.methods[0].result.html.length > 0);
-      assert.ok(!JSON.stringify(result.methods[0].result).includes('<meta'));
+      const content = result.methods[0].result;
+      assert.equal(content.contentType, 'video');
+      assert.equal(content.state, 'ready');
+      assert.equal(content.noCache, true);
+      assert.equal(content.noPrefetch, true);
+      assert.equal(content.html.type, 'string');
+      assert.ok(content.html.length > 0);
+      assert.ok(!JSON.stringify(content).includes('<meta'));
     },
     ['--method', 'chapter', '--args-file', argsPath, '--debug'],
     0,
   );
-  await runCase(
+  runCase(
     'direct-empty',
-    `http://127.0.0.1:${port}/empty.m3u`,
     result => {
       assert.equal(result.mode, 'single_method');
+      assert.equal(result.status, 'needs_attention');
       assertStatus(result, 'search', 'empty');
     },
     ['--method', 'search', '--args', '[{"query":"missing","page":1}]'],
     1,
   );
   console.log(
-    'Plugin checker regression passed (smoke, explicit args, stack, redaction, malformed args).',
+    'Plugin checker fixture passed (smoke traversal, explicit args, stack, redaction, status, malformed args).',
   );
 }
 
-async function buildPlugins() {
-  await runProcess(process.execPath, [
-    path.join(root, 'scripts', 'build-plugins.js'),
-  ]);
-}
-
-async function runCase(
+function runCase(
   name,
-  url,
   validate,
   extraArgs = [],
   expectedCode = name === 'valid' ? 0 : 1,
@@ -174,71 +153,47 @@ async function runCase(
   fs.writeFileSync(
     configPath,
     JSON.stringify({
-      [pluginId]: { settings: { m3uUrl: url } },
+      [pluginId]: { settings: { outcome: name } },
     }),
   );
-  const exitCode = await runProcess(
-    process.execPath,
-    [
-      pluginScript,
-      '--plugin',
-      pluginId,
-      '--config',
-      configPath,
-      '--timeout',
-      '5000',
-      '--output',
-      outputPath,
-      ...extraArgs,
-    ],
-    true,
-  );
-  if (!fs.existsSync(outputPath))
-    throw new Error(`${name}: checker did not write a report`);
+  const exitCode = runProcess([
+    pluginScript,
+    '--plugin',
+    pluginId,
+    '--config',
+    configPath,
+    '--timeout',
+    '5000',
+    '--output',
+    outputPath,
+    '--dns-mode',
+    'off',
+    ...extraArgs,
+  ]);
   const report = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
   const result = report.results?.[0];
-  if (!result || result.reason)
-    throw new Error(
-      `${name}: ${result?.reason || report.reason || 'missing checker result'}`,
-    );
-  if (result.methods[0]?.method === 'load')
-    throw new Error(result.methods[0].reason);
+  assert.ok(
+    result && !result.reason,
+    `${name}: ${result?.reason || report.reason || 'missing result'}`,
+  );
+  assert.notEqual(result.methods[0]?.method, 'load', result.methods[0]?.reason);
   validate(result);
-  if (exitCode !== expectedCode)
-    throw new Error(`${name}: unexpected exit code ${exitCode}`);
+  assert.equal(exitCode, expectedCode, name);
 }
 
-function assertStatus(result, methodName, status) {
-  const method = result.methods.find(item => item.method === methodName);
-  if (!method || method.status !== status) {
-    throw new Error(
-      `${result.id}: expected ${methodName}=${status}, got ${method?.status || 'missing'}`,
-    );
-  }
-}
-
-function runProcess(command, args, allowFailure = false) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: root,
-      stdio: 'inherit',
-      env: { ...process.env },
-    });
-    child.once('error', reject);
-    child.once('exit', code =>
-      code === 0 || allowFailure
-        ? resolve(code)
-        : reject(new Error(`${command} exited with ${code}`)),
-    );
+function runProcess(args) {
+  const child = spawnSync(process.execPath, args, {
+    cwd: tempDir,
+    stdio: 'inherit',
+    env: { ...process.env, NEKORI_DEV_SUBSET: '' },
+    windowsHide: true,
   });
+  if (child.error) throw child.error;
+  return child.status;
 }
 
-main()
-  .catch(error => {
-    console.error(`Plugin checker regression failed: ${error.message}`);
-    process.exitCode = 1;
-  })
-  .finally(() => {
-    server.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  });
+try {
+  main();
+} finally {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+}

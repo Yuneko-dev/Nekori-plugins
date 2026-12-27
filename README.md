@@ -64,10 +64,7 @@ this ignored directory before returning to the pinned sources and rerunning setu
 npm run lint
 npm run format:check
 npm run type-check
-node --test scripts/test-v3-release.mjs
-npm run build:full
-npm run test:build
-node --test scripts/test-v3-sources*.mjs
+npm run test:release
 ```
 
 `type-check` runs app, plugin, webview and Electron TypeScript separately
@@ -85,7 +82,7 @@ For local integration checks with Electron installed, run `npm run test:checks`
 | `build:full` | Run `build:prepare` then `build:manifest`. |
 | `test:build` | Check discovery, catalogue, dev index, asset paths and output files against the build. |
 
-`build:dev`, `dev`, `check:plugins` and `test:checks` select `NEKORI_DEV_SUBSET=1`.
+`build:dev`, `dev` and `check:plugins` select `NEKORI_DEV_SUBSET=1`.
 This permits skipping entries missing the external V3 SDK import. It does not
 adapt legacy code. Run the strict build with development overrides unset before
 release. A passing dev check alone does not establish catalogue completeness.
@@ -134,6 +131,12 @@ default and records redirects without editing plugin metadata. `accessible` and
 `--concurrency N`, `--timeout MS` and `--output FILE` after `--` to narrow a run.
 Both checkers support `--dns-mode secure|automatic|off`, `--doh HTTPS_URL` and
 `--no-ech`; the last disables Chromium HTTPS/SVCB discovery, not DoH.
+
+On pull requests, CI reuses the strict build and runs the Electron checker for
+active plugins with changed TypeScript or JavaScript files. The job summary
+shows `PASS`, `FAIL` or `INCONCLUSIVE`. Blocks, timeouts and network errors
+alone are inconclusive. Empty results, method failures and incomplete runs fail
+the check. The local checker still reports all of these as needing attention.
 
 ## Releases
 

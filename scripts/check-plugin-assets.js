@@ -46,21 +46,6 @@ assert.deepEqual(
     ),
   ),
 );
-const sample = plugins[0];
-assert.throws(() => planAssets([sample, sample]), /asset collision/);
-assert.throws(
-  () =>
-    planAssets([
-      {
-        ...sample,
-        plugin: {
-          ...sample.plugin,
-          assets: { ...sample.plugin.assets, icon: 'missing-icon.png' },
-        },
-      },
-    ]),
-  /missing icon source/,
-);
 const assets = planAssets(plugins);
 for (const { field, source, destination } of assets) {
   assert(fs.statSync(destination).isFile(), 'Missing asset: ' + destination);

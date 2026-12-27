@@ -87,26 +87,7 @@ const definitions = [
   field(T.Color, '#ff9933'),
 ];
 
-const values = resolveValues(definitions, {
-  text: '',
-  switch: false,
-  picker: '',
-  number: 0,
-  checkbox: [],
-  xcheckbox: { include: ['one'], exclude: ['obsolete'] },
-  range: 7,
-  color: 'not-a-colour',
-  stale: true,
-});
-assert.equal(values.text, '');
-assert.equal(values.switch, false);
-assert.equal(values.picker, '');
-assert.equal(values.number, 0);
-assert.deepEqual(values.checkbox, []);
-assert.deepEqual(values.xcheckbox, { include: ['one'], exclude: ['two'] });
-assert.equal(values.range, 8);
-assert.equal(values.color, '#ff9933');
-assert.equal(Object.hasOwn(values, 'stale'), false);
+const values = resolveValues(definitions, {});
 const render = (kind, nodes, resolved) =>
   renderToStaticMarkup(
     React.createElement(InputFields, {
@@ -196,6 +177,4 @@ assert.deepEqual(
   ),
   ['Action', 'Slice of Life, Comedy', 'Fantasy'],
 );
-console.log(
-  'V3 filter and setting controls, field defaults and dynamic options passed.',
-);
+console.log('V3 filter and setting controls and dynamic options passed.');

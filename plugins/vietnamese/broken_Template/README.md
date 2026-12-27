@@ -43,7 +43,7 @@ và cách nhau ít nhất 250 ms. Mặc định tắt. Cài đặt mới có hi�
 Các số chỉ minh hoạ. Địa chỉ `.invalid` không có máy chủ thật. Để thử mạng,
 nhập URL HTTPS của máy chủ bạn kiểm soát có đường dẫn `/sample.txt`, rồi bật
 đọc từ mạng. Đường dẫn khác sẽ bỏ qua quy tắc này. `npm run test:template` kiểm tra bằng
-host cục bộ thay thế mạng, gồm chọn mirror, gọi đồng thời và cài đặt cần nạp lại.
+dữ liệu cục bộ để xác minh yêu cầu và nội dung trả về. NekoriAPI kiểm tra giới hạn tần suất.
 Không tạo bộ điều tiết riêng trong plugin hay Electron. Xem
 [hợp đồng đầy đủ](../../../docs/docs_vi.md#mạng-và-webview-của-nguồn).
 

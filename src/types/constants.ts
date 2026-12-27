@@ -29,6 +29,7 @@ export const ContentType = {
 
 export type ContentType = (typeof ContentType)[keyof typeof ContentType];
 
+/** LNReader compatibility API. Not recommended for new Nekori V3 plugins. */
 export const PluginError = {
   Captcha: 'Captcha error, please open in webview',
   Cloudflare: 'Cloudflare is blocking requests. Try again later.',
@@ -45,4 +46,5 @@ export const PluginError = {
   NetworkError: 'Could not reach site, please try to open in webview.',
 } as const;
 
+/** LNReader compatibility API. Not recommended for new Nekori V3 plugins. */
 export type PluginError = (typeof PluginError)[keyof typeof PluginError];

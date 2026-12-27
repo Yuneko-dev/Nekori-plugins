@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import process from 'node:process';
 
-import * as sdk from '@nekori/api/plugin';
 import { build } from 'esbuild';
 
 const bundle = await build({
-  stdin: {
-    contents:
-      "export * from './src/libs/pluginError'; export { classifyError } from './src/lib/plugin-check-validation';",
-    resolveDir: process.cwd(),
-  },
+  entryPoints: ['src/lib/plugin-check-validation.ts'],
   bundle: true,
   write: false,
   format: 'cjs',
@@ -18,7 +12,6 @@ const bundle = await build({
   platform: 'node',
   tsconfig: 'tsconfig.json',
 });
-
 const mod = { exports: {} };
 Function(
   'require',
@@ -26,71 +19,43 @@ Function(
   'exports',
   bundle.outputFiles[0].text,
 )(createRequire(import.meta.url), mod, mod.exports);
+const { classifyError } = mod.exports;
 
-const {
-  PluginError,
-  assertNoChallenge,
-  checkResponse,
-  classifyError,
-  createPluginError,
-  httpError,
-  isChallengeHtml,
-  isPluginError,
-} = mod.exports;
-
-for (const [name, helper] of Object.entries(mod.exports)) {
-  if (name !== 'classifyError') assert.equal(helper, sdk[name], name);
+for (const status of [401, 403, 429, 503]) {
+  assert.equal(
+    classifyError(Object.assign(new Error('Request failed'), { status })),
+    'blocked',
+    String(status),
+  );
 }
-
-const rateLimited = createPluginError(PluginError.RateLimited, {
-  status: 429,
-  url: 'https://example.com/ch/1',
-});
-assert.equal(isPluginError(rateLimited), true);
-assert.equal(rateLimited.name, 'PluginError');
-assert.equal(rateLimited.code, PluginError.RateLimited);
-assert.equal(rateLimited.status, 429);
-assert.equal(classifyError(rateLimited), 'blocked');
-assert.equal(classifyError(createPluginError(PluginError.NotFound)), 'failed');
-assert.equal(isPluginError(new Error('plain error')), false);
-
-assert.equal(httpError(401).code, PluginError.AuthRequired);
-assert.equal(httpError(403).code, PluginError.Cloudflare);
-assert.equal(httpError(404).code, PluginError.NotFound);
-assert.equal(httpError(429).code, PluginError.RateLimited);
-assert.equal(httpError(503).code, PluginError.Cloudflare);
-assert.equal(httpError(502).code, PluginError.NetworkError);
-
-const search404 = { ok: false, status: 404, url: 'https://example.com/search' };
-assert.equal(checkResponse(search404, { search: true }), search404);
-assert.throws(
-  () =>
-    checkResponse(
-      { ok: false, status: 404, url: 'https://example.com/novel/1' },
-      { notFoundCode: PluginError.NovelNotFound },
-    ),
-  err => isPluginError(err) && err.code === PluginError.NovelNotFound,
-);
-
+for (const status of [400, 404, 500, 502]) {
+  assert.equal(
+    classifyError(Object.assign(new Error('Request failed'), { status })),
+    'failed',
+    String(status),
+  );
+}
+for (const message of [
+  'CHECK_BLOCKED interaction required',
+  'Captcha required',
+  'Cloudflare challenge',
+  'Access denied',
+  'Forbidden',
+  'HTTP 403',
+  'HTTP 429',
+  'Robot detected',
+  'Rate limit exceeded',
+  'Login required',
+  'Unauthorized',
+  'Unauthorised',
+  'Sign in',
+]) {
+  assert.equal(classifyError(new Error(message)), 'blocked', message);
+  assert.equal(classifyError(message), 'blocked', message);
+}
+assert.equal(classifyError(new Error('plain error')), 'failed');
 assert.equal(
-  isChallengeHtml('<html><head><title>Just a moment...</title></head></html>'),
-  true,
+  classifyError(Object.assign(new Error('plain error'), { status: '503' })),
+  'failed',
 );
-assert.equal(
-  isChallengeHtml(
-    '<html><head><title>OK</title></head></html>',
-    'https://www.example.com/novel',
-    'https://login.other.org/',
-  ),
-  true,
-);
-assert.throws(
-  () =>
-    assertNoChallenge(
-      '<html><head><title>Attention Required! | Cloudflare</title></head></html>',
-      'https://example.com/ch/1',
-    ),
-  err => isPluginError(err) && err.code === PluginError.Captcha,
-);
-
-console.log('PluginError helpers and check classification passed.');
+console.log('Error.status and message classification passed.');

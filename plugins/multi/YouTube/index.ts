@@ -4,13 +4,11 @@ import {
   ChapterState,
   ContentType,
   type Context,
-  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -98,9 +96,10 @@ class YouTube {
     const setting: unknown = this.ctx.settings.apiKey;
     const key = typeof setting === 'string' ? setting.trim() : '';
     if (!/^[a-zA-Z0-9_-]{16,128}$/.test(key)) {
-      throw createPluginError(PluginError.AuthRequired, {
-        message: 'Add your YouTube Data API v3 key in plugin settings.',
-      });
+      throw Object.assign(
+        new Error('Add your YouTube Data API v3 key in plugin settings.'),
+        { status: 401 },
+      );
     }
     const response = await this.ctx.fetch(`${API}/${endpoint}?${params}`, {
       headers: { Accept: 'application/json', 'X-Goog-Api-Key': key },
@@ -125,10 +124,10 @@ class YouTube {
           ].includes(reason ?? ''),
         )
       ) {
-        throw createPluginError(PluginError.RateLimited, {
-          status,
-          message: 'YouTube Data API quota or rate limit reached.',
-        });
+        throw Object.assign(
+          new Error('YouTube Data API quota or rate limit reached.'),
+          { status },
+        );
       }
       if (
         status === 401 ||
@@ -136,16 +135,20 @@ class YouTube {
         reasons.includes('keyInvalid') ||
         reasons.includes('API_KEY_INVALID')
       ) {
-        throw createPluginError(PluginError.AuthRequired, {
-          status,
-          message:
+        throw Object.assign(
+          new Error(
             'Check your API key and enable YouTube Data API v3 for its project.',
-        });
+          ),
+          { status },
+        );
       }
-      throw createPluginError(PluginError.NetworkError, { status });
+      throw Object.assign(
+        new Error('Could not reach site, please try to open in webview.'),
+        { status },
+      );
     }
     if (!data || !Array.isArray(data.items)) {
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     }
     return { items: data.items, nextPageToken: data.nextPageToken };
   }
@@ -227,13 +230,19 @@ class YouTube {
   }
 
   resolveUrl(path: string) {
-    if (!WATCH_PATH.test(path)) throw createPluginError(PluginError.NotFound);
+    if (!WATCH_PATH.test(path))
+      throw new Error(
+        'Content not found (404), it may have been removed from this source.',
+      );
     return this.ctx.baseUrl + path;
   }
 
   private async video(path: string) {
     const id = WATCH_PATH.exec(path)?.[1];
-    if (!id) throw createPluginError(PluginError.NotFound);
+    if (!id)
+      throw new Error(
+        'Content not found (404), it may have been removed from this source.',
+      );
     const { items } = await this.read<Video>(
       'videos',
       new URLSearchParams({
@@ -249,9 +258,9 @@ class YouTube {
       video.status.embeddable !== true ||
       video.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted'
     ) {
-      throw createPluginError(PluginError.NotFound, {
-        message: 'This video is not available in the embedded YouTube player.',
-      });
+      throw new Error(
+        'This video is not available in the embedded YouTube player.',
+      );
     }
     return { id, item, snippet: video.snippet };
   }
@@ -309,7 +318,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'youtube.com',
     name: 'YouTube',
-    version: '1.1.1',
+    version: '1.1.2',
     baseUrl: 'https://www.youtube.com',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

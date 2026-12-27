@@ -1,16 +1,13 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -19,10 +16,9 @@ import { load } from 'cheerio';
 
 async function document(ctx: Context, path: string, list = false) {
   const url = ctx.baseUrl + path;
-  const response = checkResponse(await ctx.fetch(url), { search: list });
-  if (response.status === 404) return load('');
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  if (list && response.status === 404) return load('');
+  const html = await readSourceText(response, url);
   return load(html);
 }
 
@@ -114,7 +110,7 @@ export default definePlugin(
     name: 'Storya',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://storya.click',
-    version: '1.2.2',
+    version: '1.2.3',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -179,7 +175,10 @@ export default definePlugin(
       const $ = await novelPage(ctx, path);
       const heading = $('main h1').first();
       const name = heading.text().trim();
-      if (!name) throw createPluginError(PluginError.NovelNotFound);
+      if (!name)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const metadata = heading.siblings().text();
       const rating = Number(metadata.match(/(\d+(?:\.\d+)?)\s*\/\s*10/)?.[1]);
       const genres = $('main a[href^="/vi/genres/"]')
@@ -222,7 +221,7 @@ export default definePlugin(
       content.find('script, style, form, iframe, ins').remove();
       const html = content.html()?.trim();
       if (!html || !content.text().trim())
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

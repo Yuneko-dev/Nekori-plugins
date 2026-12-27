@@ -1,18 +1,15 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentType,
   type Context,
-  createPluginError,
   definePlugin,
   type FilterNode,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -79,11 +76,10 @@ const filterFields = [
 
 async function readPage(ctx: Context, path: string) {
   const url = SITE + path;
-  const response = checkResponse(await ctx.fetch(url));
-  const body = await response.text();
-  assertNoChallenge(body, url, response.url);
+  const response = await ctx.fetch(url);
+  const body = await readSourceText(response, url);
   if (response.url && new URL(response.url).origin !== SITE)
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   return load(body);
 }
 
@@ -129,7 +125,7 @@ async function browse(
     )
     .first()
     .closest('.section');
-  if (!shelf.length) throw createPluginError(PluginError.InvalidResponse);
+  if (!shelf.length) throw new Error('Invalid response from source.');
   return items($, shelf.find(CARDS));
 }
 
@@ -142,7 +138,7 @@ async function keyword(
   if (page !== 1 || !query || query === '.' || query === '..') return [];
   const $ = await readPage(ctx, `/vi/search/${encodeURIComponent(query)}`);
   if (!$('main .search-container').length)
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   return items($, $('main .search-results-grid .search-card'));
 }
 
@@ -162,7 +158,7 @@ export default definePlugin(
     id: 'shorttv.live',
     name: 'ShortMax',
     baseUrl: SITE,
-    version: '1.1.1',
+    version: '1.1.2',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,
     renderHomepage: () => [
@@ -177,16 +173,16 @@ export default definePlugin(
     },
     async details({ ctx, path }) {
       const match = matchPath(path, TITLE_PATH);
-      if (!match) throw createPluginError(PluginError.NotFound);
+      if (!match)
+        throw new Error(
+          'Content not found (404), it may have been removed from this source.',
+        );
       const $ = await readPage(ctx, path);
       const name = $('h1').first().text().trim();
       if (!name || $('link[rel="canonical"]').attr('href') !== SITE + path)
-        throw createPluginError(PluginError.InvalidResponse);
+        throw new Error('Invalid response from source.');
       const chapters = freeEpisodes($, match[1]);
-      if (!chapters.length)
-        throw createPluginError(PluginError.NotFound, {
-          message: 'Không có tập miễn phí.',
-        });
+      if (!chapters.length) throw new Error('Không có tập miễn phí.');
       const genres = new Set(
         $('a.tag[href^="/vi/genres/"]')
           .map((_, element) => $(element).text().trim())
@@ -205,13 +201,18 @@ export default definePlugin(
     },
     async chapter({ ctx, path }) {
       const match = matchPath(path, EPISODE_PATH);
-      if (!match) throw createPluginError(PluginError.NotFound);
+      if (!match)
+        throw new Error(
+          'Content not found (404), it may have been removed from this source.',
+        );
       const $ = await readPage(ctx, path);
       if ($('link[rel="canonical"]').attr('href') !== SITE + path)
-        throw createPluginError(PluginError.NotFound);
+        throw new Error(
+          'Content not found (404), it may have been removed from this source.',
+        );
       if (!freeEpisodes($, match[1]).some(episode => episode.path === path))
-        throw createPluginError(PluginError.AuthRequired, {
-          message: 'Tập này không còn miễn phí.',
+        throw Object.assign(new Error('Tập này không còn miễn phí.'), {
+          status: 401,
         });
       const url = encodeHtmlEntities(SITE + path);
       return {

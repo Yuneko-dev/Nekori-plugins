@@ -1,15 +1,12 @@
 import {
-  assertNoChallenge,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -39,11 +36,10 @@ type Chapter = {
 
 async function api<T>(ctx: Context, path: string): Promise<T> {
   const url = ctx.baseUrl + '/api/v1' + path;
-  const response = checkResponse(
-    await ctx.fetch(url, { headers: { Accept: 'application/json' } }),
-  );
-  const text = await response.text();
-  assertNoChallenge(text, url, response.url);
+  const response = await ctx.fetch(url, {
+    headers: { Accept: 'application/json' },
+  });
+  const text = await readSourceText(response, url);
   return JSON.parse(text) as T;
 }
 
@@ -74,7 +70,10 @@ async function list(
 
 function storySlug(path: string) {
   const slug = path.match(/^\/truyen\/([\w-]+)$/)?.[1];
-  if (!slug) throw createPluginError(PluginError.NovelNotFound);
+  if (!slug)
+    throw new Error(
+      'Novel not found (404), it may have been removed from this source.',
+    );
   return slug;
 }
 
@@ -111,7 +110,7 @@ export default definePlugin(
     name: 'Sọt Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://sottruyen.com',
-    version: '1.2.2',
+    version: '1.2.3',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -160,7 +159,7 @@ export default definePlugin(
         chapterPage(ctx, path, 1),
       ]);
       if (!data?.title || !Number.isSafeInteger(totalPages) || totalPages < 1)
-        throw createPluginError(PluginError.InvalidResponse);
+        throw new Error('Invalid response from source.');
       const rating = Number(data.rating_avg);
       return {
         path,
@@ -190,16 +189,21 @@ export default definePlugin(
     resolveUrl: ({ ctx, path }) => ctx.baseUrl + path.split('#', 1)[0],
     async chapter({ ctx, path }) {
       const slug = path.match(/#([\w-]+)$/)?.[1];
-      if (!slug) throw createPluginError(PluginError.ChapterNotFound);
-      const { data } = await api<{ data: Chapter }>(ctx, '/chapters/' + slug);
-      if (!data?.content)
-        throw createPluginError(
-          data?.is_premium
-            ? PluginError.AuthRequired
-            : PluginError.EmptyContent,
+      if (!slug)
+        throw new Error(
+          'Chapter not found (404), it may have been removed from this source.',
         );
+      const { data } = await api<{ data: Chapter }>(ctx, '/chapters/' + slug);
+      if (!data?.content) {
+        if (data?.is_premium)
+          throw Object.assign(
+            new Error('Authentication required. Please log in via WebView.'),
+            { status: 401 },
+          );
+        throw new Error('No readable content was found.');
+      }
       const text = Buffer.from(data.content, 'base64').toString('utf8').trim();
-      if (!text) throw createPluginError(PluginError.EmptyContent);
+      if (!text) throw new Error('No readable content was found.');
       return {
         state: ChapterState.Ready,
         html:

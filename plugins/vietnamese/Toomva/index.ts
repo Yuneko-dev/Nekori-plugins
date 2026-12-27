@@ -1,17 +1,14 @@
 import {
-  assertNoChallenge,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentType,
   type Context,
-  createPluginError,
   definePlugin,
   type FilterNode,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -109,11 +106,10 @@ const filterFields = [
 
 async function readPage(ctx: Context, path: string) {
   const url = SITE + path;
-  const response = checkResponse(await ctx.fetch(url));
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  const html = await readSourceText(response, url);
   if (response.url && new URL(response.url).origin !== SITE)
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   return load(html);
 }
 
@@ -149,7 +145,10 @@ async function keyword(
 }
 
 async function readLesson(ctx: Context, path: string) {
-  if (lessonPath(path) !== path) throw createPluginError(PluginError.NotFound);
+  if (lessonPath(path) !== path)
+    throw new Error(
+      'Content not found (404), it may have been removed from this source.',
+    );
   const $ = await readPage(ctx, path);
   const name = $('h1').first().text().trim();
   const category = categoryFrom(
@@ -157,16 +156,16 @@ async function readLesson(ctx: Context, path: string) {
   );
   const canonical = $('meta[property="og:url"]').attr('content');
   if (!name || canonical !== SITE + path || !category)
-    throw createPluginError(PluginError.NotFound);
+    throw new Error(
+      'Content not found (404), it may have been removed from this source.',
+    );
   const video = $('.mediaplayer video.videoplayer').first();
   const sources = video
     .find('source[src]')
     .map((_, element) => $(element).attr('src'))
     .get();
   if (!sources.some(src => hostedUrl(src))) {
-    throw createPluginError(PluginError.NotFound, {
-      message: 'Không có trình phát Toomva công khai cho bài học này.',
-    });
+    throw new Error('Không có trình phát Toomva công khai cho bài học này.');
   }
   return {
     title: name,
@@ -192,7 +191,7 @@ export default definePlugin(
     id: 'toomva.com',
     name: 'Toomva',
     baseUrl: SITE,
-    version: '1.1.1',
+    version: '1.1.2',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,
     renderHomepage: () => [

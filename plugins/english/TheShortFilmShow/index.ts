@@ -2,16 +2,14 @@ import {
   ChapterLayout,
   type ChapterResult,
   ChapterState,
-  checkResponse,
   ContentType,
   type Context,
-  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -62,7 +60,9 @@ function filmItem(film: Film | null): Work | undefined {
 function filmId(path: string): string {
   const id = path.slice('/film/'.length);
   if (!path.startsWith('/film/') || !FILM_ID.test(id)) {
-    throw createPluginError(PluginError.NotFound);
+    throw new Error(
+      'Content not found (404), it may have been removed from this source.',
+    );
   }
   return id;
 }
@@ -71,24 +71,22 @@ class TheShortFilmShow {
   constructor(private readonly ctx: Context) {}
 
   private async read<T>(endpoint: string, params: URLSearchParams): Promise<T> {
-    const response = checkResponse(
-      await this.ctx.fetch(`${API}/${endpoint}?${params}`, {
-        headers: { Accept: 'application/json' },
-      }),
-    );
-    const result = (await response.json()) as {
+    const response = await this.ctx.fetch(`${API}/${endpoint}?${params}`, {
+      headers: { Accept: 'application/json' },
+    });
+    const result = JSON.parse(await readSourceText(response)) as {
       data?: T;
       error?: boolean;
     } | null;
     if (result?.error || result?.data == null) {
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     }
     return result.data;
   }
 
   private filmItems(films: (Film | null)[] | undefined) {
     if (!Array.isArray(films)) {
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     }
     const items = new Map<string, Work>();
     for (const film of films) {
@@ -148,8 +146,7 @@ class TheShortFilmShow {
       new URLSearchParams({ _id: filmId(path) }),
     );
     const item = filmItem(film);
-    if (item?.path !== path)
-      throw createPluginError(PluginError.InvalidResponse);
+    if (item?.path !== path) throw new Error('Invalid response from source.');
     const genres = film.project?.genres;
     return {
       layout: ChapterLayout.Flat,
@@ -212,7 +209,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'theshortfilmshow.com',
     name: 'The Short Film Show',
-    version: '1.1.2',
+    version: '1.1.3',
     baseUrl: SITE,
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

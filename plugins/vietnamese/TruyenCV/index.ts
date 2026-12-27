@@ -1,14 +1,12 @@
 import {
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   WorkStatus,
 } from '@nekori/api/plugin';
@@ -40,7 +38,8 @@ const mangaIds = new Map<string, number>();
 const pageSize = 20;
 
 async function json<T>(ctx: Context, path: string): Promise<T> {
-  return checkResponse(await ctx.fetch(ctx.baseUrl + '/wp-json' + path)).json();
+  const response = await ctx.fetch(ctx.baseUrl + '/wp-json' + path);
+  return JSON.parse(await readSourceText(response)) as T;
 }
 
 function getSlug(path: string) {
@@ -105,7 +104,7 @@ export default definePlugin(
     name: 'TruyenCV',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyencv.io',
-    version: '1.1.2',
+    version: '1.1.3',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     getFilters: () => [
       {
@@ -210,7 +209,10 @@ export default definePlugin(
         ctx,
         '/wp/v2/manga?slug=' + encodeURIComponent(slug) + '&_embed',
       );
-      if (!manga) throw createPluginError(PluginError.NovelNotFound);
+      if (!manga)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       mangaIds.set(slug, manga.id);
       const terms = manga._embedded?.['wp:term']?.flat() || [];
       const names = (taxonomy: string) =>
@@ -258,7 +260,7 @@ export default definePlugin(
         ctx,
         '/initmanga/v1/chapter/' + id,
       );
-      if (!content?.trim()) throw createPluginError(PluginError.EmptyContent);
+      if (!content?.trim()) throw new Error('No readable content was found.');
       return {
         state: ChapterState.Ready,
         html: content.split('\\"').join('"').split('\\/').join('/'),

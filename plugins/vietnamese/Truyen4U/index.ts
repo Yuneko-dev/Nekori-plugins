@@ -1,17 +1,14 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentWarning,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -20,10 +17,9 @@ import { load } from 'cheerio';
 
 async function document(ctx: Context, path: string, listing = false) {
   const url = ctx.baseUrl + path;
-  const response = checkResponse(await ctx.fetch(url), { search: listing });
-  if (response.status === 404) return load('');
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  if (listing && response.status === 404) return load('');
+  const html = await readSourceText(response, url);
   return load(html);
 }
 
@@ -90,7 +86,7 @@ export default definePlugin(
     name: 'Truyen4U',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://truyen4u.com',
-    version: '1.2.2',
+    version: '1.2.3',
     contentWarning: ContentWarning.Mixed,
     imageRequestInit: { headers: { Referer: 'https://truyen4u.com/' } },
     renderHomepage: () => [
@@ -120,7 +116,10 @@ export default definePlugin(
     async details({ ctx, path }) {
       const $ = await document(ctx, path);
       const name = $('h1.title').first().text().trim();
-      if (!name) throw createPluginError(PluginError.NovelNotFound);
+      if (!name)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const cover = $('.center.thumb img, img[itemprop="image"]')
         .first()
         .attr('src');
@@ -169,7 +168,7 @@ export default definePlugin(
       content.find('script, style, form, iframe, ins, .chapter-end').remove();
       const html = content.html()?.trim();
       if (!html || (!content.text().trim() && !content.find('img').length))
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

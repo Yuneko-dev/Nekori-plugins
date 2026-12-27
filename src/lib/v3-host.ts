@@ -88,8 +88,7 @@ export function createDevHost(store: Persistence = localStorage) {
     storage,
     fetch: electronFetch,
     getUserAgent: utils.getUserAgent,
-    modules: ({ createCookies, createCompatibilityModules }) => ({
-      ...createCompatibilityModules(utils),
+    modules: ({ createCookies }) => ({
       cheerio,
       dayjs,
       htmlparser2: { Parser },

@@ -15,7 +15,7 @@ Các tác phẩm chữ, ảnh và bài thực hành WebView đi kèm chạy ngo�
 | Quan sát vòng đời  | `Ready`, `SettingChange`, `StorageChange` dùng `events.on`; không tự ghi lại cùng khoá đang quan sát.                                                  |
 | Form               | `inputs.ts`: toàn bộ 14 `InputType`, nhóm lồng, gợi ý, giá trị mặc định và ba `SettingPersistence`.                                                    |
 | Lưu trữ            | `get`, `get(..., true)`, `set` với mốc hết hạn tuyệt đối, `getAllKeys`, `delete`; vị trí đọc được xoá khi đổi địa chỉ.                                 |
-| Mạng và lỗi        | `sample` dùng `ctx.fetch` + `ctx.signal`, `checkResponse`, `createPluginError`; `utils.ts` báo lỗi tác phẩm/chương không tồn tại.                      |
+| Mạng và lỗi        | `sample` dùng `ctx.fetch` + `ctx.signal`, `readSourceText` và `Error`; `utils.ts` báo lỗi tác phẩm/chương không tồn tại.                               |
 | Thời gian và huỷ   | `delay(ms, signal)`, `yieldToHost(signal)` và `performance.now()` trong `sdk-examples.ts`; huỷ truyền ra host, không chuyển thành nội dung thành công. |
 | WebView nguồn      | `webview-demo.ts`: phiên có thời hạn, init script, tải HTML/trang, JSON `args`, polling, evaluate, show/hide.                                          |
 | Reader             | `webview/`: tài nguyên JS/CSS riêng; document-start nằm trong kết quả chapter, không phải WebView nguồn.                                               |
@@ -24,11 +24,11 @@ Các export còn lại như kiểu TypeScript, bộ kiểm tra schema/manifest, 
 
 `contentType` có thứ tự fallback: kết quả chapter → hint của chương → hint tác phẩm → manifest → `Novel`. Mẫu trả giá trị tường minh cho bốn loại để dễ đối chiếu. `lang` được build suy ra từ thư mục `vietnamese`; `ContentWarning.Safe` khai báo tường minh, không coi giá trị bỏ trống là an toàn.
 
-## Lỗi có cấu trúc và nhường lượt chạy
+## Lỗi nguồn và nhường lượt chạy
 
-Mở **Nhật ký mặt trăng → chương 3**: nhật ký thực thi `delay(20)` rồi `yieldToHost` và hiển thị thời gian bằng đồng hồ đơn điệu `performance.now()`. Đây là thời gian đo thực tế, không cam kết chính xác 20 ms. Cùng chương đó kiểm tra các `Response` HTTP 200/404/429 và HTML challenge **tạo trong bộ nhớ**, không tải trang thật; lỗi đã nhận diện được chuyển thành dòng chẩn đoán. Chỉ bài chẩn đoán bắt lỗi có chủ đích bằng `isPluginError`; luồng đọc thật để lỗi truyền ra host.
+Mở **Nhật ký mặt trăng → chương 3**: nhật ký thực thi `delay(20)` rồi `yieldToHost` và hiển thị thời gian bằng đồng hồ đơn điệu `performance.now()`. Đây là thời gian đo thực tế, không cam kết chính xác 20 ms. Cùng chương đó kiểm tra các `Response` HTTP 200/404/429 và HTML challenge **tạo trong bộ nhớ**, không tải trang thật; lỗi đã nhận diện được chuyển thành dòng chẩn đoán. Chỉ bài chẩn đoán bắt lỗi có chủ đích bằng `instanceof Error`; luồng đọc thật để lỗi truyền ra host.
 
-Khi bật **Đọc chương từ URL văn bản**, `checkResponse` ánh xạ HTTP 404 thành `ChapterNotFound`, 429 thành `RateLimited`; văn bản rỗng báo `EmptyContent`. Để thử lỗi hoàn toàn ngoại tuyến, gọi `details` với `/library/absent`, hoặc `chapter` với work `/library/sky` và path `/library/sky/absent` trong checker: mong đợi lỗi có cấu trúc thay vì chương rỗng. Checkpoint mã V3 vẫn là kết quả tương tác có chính sách cấm cache/tải trước, không phải lỗi HTTP.
+Khi bật **Đọc chương từ URL văn bản**, `readSourceText` kiểm tra trạng thái HTTP trước khi đọc nội dung; lỗi giữ `status` và URL nếu có. Văn bản rỗng báo `Error` với thông báo cụ thể. Để thử lỗi hoàn toàn ngoại tuyến, gọi `details` với `/library/absent`, hoặc `chapter` với work `/library/sky` và path `/library/sky/absent` trong checker: mong đợi `Error` với thông báo cụ thể thay vì chương rỗng. Checkpoint mã V3 vẫn là kết quả tương tác có chính sách cấm cache/tải trước, không phải lỗi HTTP.
 
 ## Giới hạn yêu cầu mẫu
 

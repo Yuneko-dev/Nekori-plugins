@@ -1,17 +1,14 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentWarning,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -28,24 +25,19 @@ async function readText(
   listing = false,
 ) {
   const url = new URL(path, ctx.baseUrl).href;
-  const response = checkResponse(
-    await ctx.fetch(
-      url,
-      referer
-        ? {
-            headers: {
-              'X-Requested-With': 'XMLHttpRequest',
-              Referer: referer,
-            },
-          }
-        : undefined,
-    ),
-    { search: listing },
+  const response = await ctx.fetch(
+    url,
+    referer
+      ? {
+          headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            Referer: referer,
+          },
+        }
+      : undefined,
   );
-  if (response.status === 404) return '';
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
-  return html;
+  if (listing && response.status === 404) return '';
+  return readSourceText(response, url);
 }
 
 async function read(
@@ -108,10 +100,10 @@ async function latest(ctx: Context, pageNo: number) {
   try {
     fragment = (JSON.parse(body) as { data?: unknown } | null)?.data;
   } catch {
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   }
   if (typeof fragment !== 'string')
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   return cards(ctx, load(fragment), '.itemupdate');
 }
 
@@ -169,7 +161,7 @@ async function loadChapterPage(
     new URL(path, ctx.baseUrl).href,
   );
   const chapters = readChapters(ctx, $, path);
-  if (!chapters.length) throw createPluginError(PluginError.InvalidResponse);
+  if (!chapters.length) throw new Error('Invalid response from source.');
   return chapters;
 }
 
@@ -196,7 +188,7 @@ export default definePlugin(
     name: 'ViVu Truyện',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://vivutruyen.com',
-    version: '1.2.2',
+    version: '1.2.3',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -238,7 +230,9 @@ export default definePlugin(
       const $ = await read(ctx, path);
       const name = $('.book-info-text h1, h1').first().text().trim();
       if (!name || !$('.book-info-text').length)
-        throw createPluginError(PluginError.NovelNotFound);
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const cover = $('.book-info-pic img').first().attr('src');
       const state = $('.label-status').first().text();
       const paging = chapterPaging(ctx, $, path);
@@ -283,7 +277,7 @@ export default definePlugin(
       content.find('script, style, iframe, form, ins').remove();
       const html = content.html()?.trim();
       if (!html || !content.text().trim())
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

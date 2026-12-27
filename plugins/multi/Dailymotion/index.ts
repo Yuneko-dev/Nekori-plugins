@@ -2,17 +2,15 @@ import {
   ChapterLayout,
   type ChapterResult,
   ChapterState,
-  checkResponse,
   ContentType,
   type Context,
-  createPluginError,
   definePlugin,
   type Details,
   HomepageType,
   InputType,
   NekoriEvents,
   type Page,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -84,12 +82,10 @@ class Dailymotion {
   constructor(private readonly ctx: Context) {}
 
   private async getJson<T>(endpoint: string, params: URLSearchParams) {
-    const response = checkResponse(
-      await this.ctx.fetch(`${API}${endpoint}?${params}`, {
-        headers: { Accept: 'application/json' },
-      }),
-    );
-    return (await response.json()) as T;
+    const response = await this.ctx.fetch(`${API}${endpoint}?${params}`, {
+      headers: { Accept: 'application/json' },
+    });
+    return JSON.parse(await readSourceText(response)) as T;
   }
 
   private async listVideos(
@@ -116,7 +112,7 @@ class Dailymotion {
       list?: (Video | null)[];
     }>('/videos', params);
     if (!Array.isArray(list)) {
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     }
     const items = new Map<string, Work>();
     for (const video of list) {
@@ -148,7 +144,9 @@ class Dailymotion {
 
   private async loadVideo(path: string) {
     if (!/^\/video\/x[a-z0-9]+$/.test(path)) {
-      throw createPluginError(PluginError.NotFound);
+      throw new Error(
+        'Content not found (404), it may have been removed from this source.',
+      );
     }
     const video = await this.getJson<Video | null>(
       path,
@@ -156,9 +154,7 @@ class Dailymotion {
     );
     const item = playableItem(video);
     if (!video || item?.path !== path) {
-      throw createPluginError(PluginError.NotFound, {
-        message: 'Video không còn khả dụng để nhúng.',
-      });
+      throw new Error('Video không còn khả dụng để nhúng.');
     }
     return { item, video };
   }
@@ -221,7 +217,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'dailymotion.com',
     name: 'Dailymotion',
-    version: '1.2.2',
+    version: '1.2.3',
     baseUrl: 'https://www.dailymotion.com',
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Video,

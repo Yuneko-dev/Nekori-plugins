@@ -1,16 +1,13 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -35,9 +32,8 @@ async function request(
   init?: Parameters<Context['fetch']>[1],
 ) {
   const url = ctx.baseUrl + path;
-  const response = checkResponse(await ctx.fetch(url, init));
-  const text = await response.text();
-  assertNoChallenge(text, url, response.url);
+  const response = await ctx.fetch(url, init);
+  const text = await readSourceText(response, url);
   return text;
 }
 
@@ -96,7 +92,7 @@ export default definePlugin(
     name: 'Mê Truyện Hot',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://metruyenhot.me',
-    version: '1.2.2',
+    version: '1.2.3',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -132,7 +128,10 @@ export default definePlugin(
     async details({ ctx, path }) {
       const $ = load(await request(ctx, path));
       const title = $('.wrap-detail h1.title').text().trim();
-      if (!title) throw createPluginError(PluginError.NovelNotFound);
+      if (!title)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const info = $('.wrap-detail .info p');
       const values = (pattern: RegExp) =>
         info
@@ -192,7 +191,7 @@ export default definePlugin(
       content.find('script, style, iframe, ins, form').remove();
       const html = content.html()?.trim();
       if (!html || !content.text().trim())
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

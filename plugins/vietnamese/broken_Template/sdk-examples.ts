@@ -1,11 +1,4 @@
-import {
-  assertNoChallenge,
-  checkResponse,
-  delay,
-  isPluginError,
-  PluginError,
-  yieldToHost,
-} from '@nekori/api/plugin';
+import { delay, readSourceText, yieldToHost } from '@nekori/api/plugin';
 
 /** Chỉ mô phỏng phản hồi HTTP trong bộ nhớ; không gửi yêu cầu ra ngoài. */
 export async function sdkExamples(signal: AbortSignal): Promise<string[]> {
@@ -20,20 +13,21 @@ export async function sdkExamples(signal: AbortSignal): Promise<string[]> {
   ];
   for (const status of [200, 404, 429]) {
     try {
-      checkResponse(new Response('Văn bản mẫu', { status }), {
-        notFoundCode: PluginError.ChapterNotFound,
-      });
+      await readSourceText(new Response('Văn bản mẫu', { status }));
       lines.push('HTTP mẫu ' + status + ': thành công.');
     } catch (error) {
-      if (!isPluginError(error)) throw error;
-      lines.push('HTTP mẫu ' + error.status + ': ' + error.code);
+      if (!(error instanceof Error)) throw error;
+      lines.push('HTTP mẫu ' + status + ': ' + error.message);
     }
   }
   try {
-    assertNoChallenge('<title>Just a moment...</title>');
+    await readSourceText(
+      new Response('<title>Just a moment...</title>'),
+      'https://books.example.invalid/sample.txt',
+    );
   } catch (error) {
-    if (!isPluginError(error)) throw error;
-    lines.push('HTML challenge mẫu: ' + error.code);
+    if (!(error instanceof Error)) throw error;
+    lines.push('HTML challenge mẫu: ' + error.message);
   }
   return lines;
 }

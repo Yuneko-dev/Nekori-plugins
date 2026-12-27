@@ -1,17 +1,14 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentWarning,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -20,10 +17,9 @@ import { load } from 'cheerio';
 
 async function document(ctx: Context, path: string, listing = false) {
   const url = ctx.baseUrl + path;
-  const response = checkResponse(await ctx.fetch(url), { search: listing });
-  if (response.status === 404) return load('');
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  if (listing && response.status === 404) return load('');
+  const html = await readSourceText(response, url);
   return load(html);
 }
 
@@ -104,7 +100,7 @@ export default definePlugin(
     id: 'truyenfullmoi.net',
     name: 'Truyện Full Mới (Truyện Hay TQ)',
     assets: { icon: 'icon.png' },
-    version: '1.2.2',
+    version: '1.2.3',
     baseUrl: 'https://truyenhaytq.com',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
@@ -134,7 +130,10 @@ export default definePlugin(
     async details({ ctx, path }) {
       const $ = await document(ctx, path);
       const name = $('h1, h3.title').first().text().trim();
-      if (!name) throw createPluginError(PluginError.NovelNotFound);
+      if (!name)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const cover = $('img[itemprop="image"]').first().attr('src');
       const info = $('.info').first();
       const state = info
@@ -186,7 +185,7 @@ export default definePlugin(
       content.find('script, style, form, iframe, ins').remove();
       const html = content.html()?.trim();
       if (!html || !content.text().trim())
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

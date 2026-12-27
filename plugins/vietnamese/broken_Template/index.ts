@@ -1,17 +1,15 @@
 import {
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentType,
   ContentWarning,
   type Context,
-  createPluginError,
   definePlugin,
   delay,
   HomepageType,
   NekoriEvents,
   OutputTarget,
-  PluginError,
+  readSourceText,
   WorkStatus,
 } from '@nekori/api/plugin';
 import {
@@ -69,12 +67,8 @@ async function sample(ctx: Context) {
       },
     },
   );
-  checkResponse(response, { notFoundCode: PluginError.ChapterNotFound });
-  const text = await response.text();
-  if (!text.trim())
-    throw createPluginError(PluginError.EmptyContent, {
-      message: 'URL mẫu không trả về văn bản để đọc.',
-    });
+  const text = await readSourceText(response);
+  if (!text.trim()) throw new Error('URL mẫu không trả về văn bản để đọc.');
   return text;
 }
 
@@ -247,18 +241,13 @@ export default definePlugin(
       const book = findBook(path);
       const row = chapters(book, cover(ctx))[page - 1];
       if (book.layout !== ChapterLayout.Paged || !row)
-        throw createPluginError(PluginError.NotFound, {
-          message: 'Trang chương không hợp lệ.',
-        });
+        throw new Error('Trang chương không hợp lệ.');
       return { chapters: [row] };
     },
     async chapter({ ctx, path, work }) {
       const book = findBook(work);
       const row = chapters(book).find(chapter => chapter.path === path);
-      if (!row)
-        throw createPluginError(PluginError.ChapterNotFound, {
-          message: 'Chương không thuộc tác phẩm này.',
-        });
+      if (!row) throw new Error('Chương không thuộc tác phẩm này.');
       const state = ChapterState.Ready;
       const contentType = row.contentType;
       if (book.path === '/library/webview') {

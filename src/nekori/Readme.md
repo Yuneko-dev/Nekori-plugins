@@ -1,14 +1,14 @@
-# Nekori aliases and the V3 SDK
+# Nekori host modules
 
 Use **`@nekori/api/plugin`** for plugin authoring. The linked NekoriAPI package
-provides `definePlugin`, types and enums. `pluginMetadata.ts` retains older metadata constants.
+provides `definePlugin`, types and enums.
 
-The `@nekori/*` path mapping in [tsconfig.json](../../tsconfig.json) helps with
-local development. It does not install these files into the host. Plugin bundles
-retain package imports. [Electron](../lib/v3-host.ts) uses `@nekori/api` to create
-the runtime, supplies `@nekori/utils` and cookie bindings, and connects the source
-WebView backend. [webview.ts](webview.ts) declares the virtual API. The host
-also supplies the deprecated `@nekori/aes` module for existing sources.
+The explicit path mappings in [tsconfig.json](../../tsconfig.json) support local
+authoring for `@nekori/utils`, `@nekori/cookie` and `@nekori/webview`. Bundles
+retain package imports. [Electron](../lib/v3-host.ts) supplies utilities and cookie
+bindings and connects the API's source WebView backend. [webview.ts](webview.ts)
+declares that virtual API. LNReader compatibility helpers remain private to the API
+and are unavailable to authored V3 sources.
 
 Check [V3 authoring](../../docs/docs.md) and the
 [WebView exercise](../../plugins/vietnamese/broken_Template/webview-demo.ts) for usage.

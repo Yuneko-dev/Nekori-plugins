@@ -1,16 +1,13 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -21,9 +18,8 @@ type ChapterOption = { slugId?: unknown; label?: unknown };
 let chapterAction: Promise<string> | undefined;
 
 async function loadPage(ctx: Context, url: string) {
-  const response = checkResponse(await ctx.fetch(url));
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  const html = await readSourceText(response, url);
   return { $: load(html), html };
 }
 
@@ -89,7 +85,7 @@ async function findChapterAction(ctx: Context, $: ReturnType<typeof load>) {
     }),
   );
   const action = actions.find(Boolean);
-  if (!action) throw createPluginError(PluginError.InvalidResponse);
+  if (!action) throw new Error('Invalid response from source.');
   return action;
 }
 
@@ -102,28 +98,26 @@ async function chapters(
 ) {
   try {
     const action = await (chapterAction ??= findChapterAction(ctx, $));
-    const response = checkResponse(
-      await ctx.fetch(url, {
-        method: 'POST',
-        headers: {
-          Accept: 'text/x-component',
-          'Content-Type': 'text/plain;charset=UTF-8',
-          'Next-Action': action,
-        },
-        body: JSON.stringify([bookId]),
-      }),
-    );
-    const row = (await response.text())
+    const response = await ctx.fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'text/x-component',
+        'Content-Type': 'text/plain;charset=UTF-8',
+        'Next-Action': action,
+      },
+      body: JSON.stringify([bookId]),
+    });
+    const row = (await readSourceText(response))
       .split('\n')
       .find(line => line.startsWith('1:'));
     let options: unknown;
     try {
       options = JSON.parse(row?.slice(2) || 'null');
     } catch {
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     }
     if (!Array.isArray(options))
-      throw createPluginError(PluginError.InvalidResponse);
+      throw new Error('Invalid response from source.');
     const chapters = new Map<string, Chapter>();
     for (const option of options as (ChapterOption | null)[]) {
       if (
@@ -154,7 +148,7 @@ export default definePlugin(
     name: 'App Truyện Chữ',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://apptruyenchu.app',
-    version: '1.2.2',
+    version: '1.2.3',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -205,8 +199,7 @@ export default definePlugin(
       const bookId = html.match(
         /\\?"bookId\\?"\s*:\s*\\?"([a-f0-9]{24})\\?"/,
       )?.[1];
-      if (!name || !bookId)
-        throw createPluginError(PluginError.InvalidResponse);
+      if (!name || !bookId) throw new Error('Invalid response from source.');
       const author = title.next('p').text().trim();
       const statusText = title.siblings('p').last().text().trim().toLowerCase();
       const genres = new Set(
@@ -239,11 +232,12 @@ export default definePlugin(
       const html = content.html()?.trim();
       if (!html || !content.text().trim()) {
         const article = $('main article').text();
-        throw createPluginError(
-          /chương.*(kho[áả]|đăng nhập)|mở kho[áả]/i.test(article)
-            ? PluginError.AuthRequired
-            : PluginError.EmptyContent,
-        );
+        if (/chương.*(kho[áả]|đăng nhập)|mở kho[áả]/i.test(article))
+          throw Object.assign(
+            new Error('Authentication required. Please log in via WebView.'),
+            { status: 401 },
+          );
+        throw new Error('No readable content was found.');
       }
       return {
         state: ChapterState.Ready,

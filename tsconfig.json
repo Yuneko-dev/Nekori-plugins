@@ -8,8 +8,9 @@
     "paths": {
       "@/*": ["./src/*"],
       "@plugins/*": ["./plugins/*"],
-      "@libs/*": ["./src/libs/*"],
-      "@nekori/*": ["./src/nekori/*"]
+      "@nekori/utils": ["./src/nekori/utils.ts"],
+      "@nekori/cookie": ["./src/nekori/cookie.ts"],
+      "@nekori/webview": ["./src/nekori/webview.ts"]
     },
     "typeRoots": ["./node_modules/@types", "./src/types"],
     "types": ["node", "electron"],

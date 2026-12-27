@@ -2,22 +2,20 @@ import {
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   isReleasedAt,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Work,
   WorkStatus,
 } from '@nekori/api/plugin';
 import { load } from 'cheerio';
 
 async function document(ctx: Context, path: string) {
-  const response = checkResponse(await ctx.fetch(ctx.baseUrl + path));
-  return load(await response.text());
+  const response = await ctx.fetch(ctx.baseUrl + path);
+  return load(await readSourceText(response));
 }
 
 function releasedAt(text: string) {
@@ -37,7 +35,7 @@ export default definePlugin(
     name: 'Luvevaland',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://luvevalandn1.co',
-    version: '1.1.2',
+    version: '1.1.3',
     renderHomepage: () => [{ type: HomepageType.Popular }],
     async search({ ctx, page, query }) {
       const items: Work[] = [];
@@ -130,7 +128,7 @@ export default definePlugin(
         );
       const $ = await document(ctx, path);
       const html = $('#chapter-content').html();
-      if (!html?.trim()) throw createPluginError(PluginError.EmptyContent);
+      if (!html?.trim()) throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

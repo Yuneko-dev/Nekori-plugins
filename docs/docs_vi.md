@@ -150,11 +150,14 @@ và [ví dụ trong Template](../plugins/vietnamese/broken_Template/index.ts).
 
 Truyền `ctx.signal` cho `ctx.fetch` và `delay`. Kiểm tra `response.ok` trước khi
 đọc kết quả. Dùng `ctx.baseUrl` đã chọn như trong [Hako](../plugins/vietnamese/LNHako/index.ts).
-[Danh sách import của ESLint](../eslint/rules.js) có cả tên cũ. Kiểm tra
-[các module Electron thực sự cung cấp](../src/lib/v3-host.ts): `cheerio`, `dayjs`,
-`Parser` của `htmlparser2`, `urlencode`, `node-html-markdown`, một số hàm `@libs`,
-`@nekori/utils`, `@nekori/cookie` và `@nekori/aes` đã lỗi thời. Đối chiếu với
-host đích trước khi phụ thuộc vào thư viện.
+[Danh sách import của ESLint](../eslint/rules.js) cho phép SDK V3 và module host.
+[Các module Electron cung cấp](../src/lib/v3-host.ts): `cheerio`, `dayjs`,
+`Parser` của `htmlparser2`, `urlencode`, `node-html-markdown`, `@nekori/utils`
+và `@nekori/cookie`; API cung cấp `@nekori/webview`. V3 không cung cấp
+`@libs/*`, `@nekori/aes`, `@nekori/pluginMetadata` hay `@nekori/plugin`.
+Module không xác định sẽ cảnh báo và trả về `undefined`. Đối chiếu với host đích.
+Ném `Error` thông thường và gán `status` dạng số cho lỗi HTTP. Trình kiểm tra
+xem 401, 403, 429 và 503 là bị chặn, đồng thời nhận diện thông báo thử thách/đăng nhập.
 
 Khai báo địa chỉ bổ sung như `https://media.example.invalid/*` trong
 `hostPermissions` cho host có kiểm tra cookie và `origin` của chương. Electron

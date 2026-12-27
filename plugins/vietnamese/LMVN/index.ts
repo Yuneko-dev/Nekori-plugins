@@ -1,25 +1,21 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Work,
 } from '@nekori/api/plugin';
 import { load } from 'cheerio';
 
 async function document(ctx: Context, path: string) {
   const url = ctx.baseUrl + path;
-  const response = checkResponse(await ctx.fetch(url));
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  const html = await readSourceText(response, url);
   return load(html);
 }
 
@@ -94,7 +90,7 @@ export default definePlugin(
     name: 'LMVN',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://lmvn.com/truyen',
-    version: '1.2.2',
+    version: '1.2.3',
     renderHomepage: () => [
       { type: HomepageType.Popular },
       { type: HomepageType.Latest },
@@ -147,7 +143,9 @@ export default definePlugin(
       const name = title.join(' - ').trim();
       const content = $('#id8r63');
       if (!name || !content.length)
-        throw createPluginError(PluginError.NovelNotFound);
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const chapters = new Map<string, Chapter>();
       const novelId = new URL(ctx.baseUrl + path).searchParams.get('id');
       $('.id8673 a[href*="ssid="]').each((_, el) => {
@@ -188,7 +186,7 @@ export default definePlugin(
       });
       const html = content.html()?.trim();
       if (!html || (!content.text().trim() && !content.find('img').length))
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

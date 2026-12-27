@@ -1,17 +1,14 @@
 import {
-  assertNoChallenge,
   type Chapter,
   ChapterLayout,
   ChapterState,
-  checkResponse,
   ContentWarning,
   type Context,
-  createPluginError,
   definePlugin,
   HomepageType,
   InputType,
   NekoriEvents,
-  PluginError,
+  readSourceText,
   type Values,
   type Work,
   WorkStatus,
@@ -22,10 +19,9 @@ type CatalogNovel = { name?: unknown; slug?: unknown; img?: unknown };
 
 async function read(ctx: Context, path: string, listing = false) {
   const url = new URL(path, ctx.baseUrl).href;
-  const response = checkResponse(await ctx.fetch(url), { search: listing });
-  if (response.status === 404) return load('');
-  const html = await response.text();
-  assertNoChallenge(html, url, response.url);
+  const response = await ctx.fetch(url);
+  if (listing && response.status === 404) return load('');
+  const html = await readSourceText(response, url);
   return load(html);
 }
 
@@ -55,33 +51,28 @@ async function list(ctx: Context, path: string, page?: number) {
 
 async function completedGenre(ctx: Context, pageNo: number, genre: string) {
   const url = ctx.baseUrl + '/ajax';
-  const response = checkResponse(
-    await ctx.fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: new URLSearchParams({
-        page: String(pageNo),
-        sort: 'full',
-        slug: genre,
-        type: 'cate_sort',
-      }).toString(),
-    }),
-    { search: true },
-  );
+  const response = await ctx.fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: new URLSearchParams({
+      page: String(pageNo),
+      sort: 'full',
+      slug: genre,
+      type: 'cate_sort',
+    }).toString(),
+  });
   if (response.status === 404) return [];
-  const body = await response.text();
-  assertNoChallenge(body, url, response.url);
+  const body = await readSourceText(response, url);
   let data: unknown;
   try {
     data = (JSON.parse(body) as { data?: unknown } | null)?.data;
   } catch {
-    throw createPluginError(PluginError.InvalidResponse);
+    throw new Error('Invalid response from source.');
   }
-  if (!Array.isArray(data))
-    throw createPluginError(PluginError.InvalidResponse);
+  if (!Array.isArray(data)) throw new Error('Invalid response from source.');
   const novels = new Map<string, Work>();
   for (const novel of data as (CatalogNovel | null)[]) {
     const slug = novel?.slug;
@@ -157,7 +148,7 @@ export default definePlugin(
     name: 'WebNovel.vn',
     assets: { icon: 'icon.png' },
     baseUrl: 'https://webnovel.vn',
-    version: '1.2.2',
+    version: '1.2.3',
     contentWarning: ContentWarning.Mixed,
     renderHomepage: () => [
       { type: HomepageType.Popular },
@@ -202,7 +193,10 @@ export default definePlugin(
     async details({ ctx, path }) {
       const $ = await read(ctx, path);
       const name = $('.book-detail__title').first().text().trim();
-      if (!name) throw createPluginError(PluginError.NovelNotFound);
+      if (!name)
+        throw new Error(
+          'Novel not found (404), it may have been removed from this source.',
+        );
       const cover = $('.book-detail__cover img').first().attr('src');
       const state = $('.book-detail__status .status__text').text().trim();
       let totalPages = 1;
@@ -248,15 +242,15 @@ export default definePlugin(
       const $ = await read(ctx, path);
       const content = $('#chapter-c').first();
       if (content.find('.unlock__chapter').length) {
-        throw createPluginError(PluginError.AuthRequired, {
-          message: 'Chương này cần được mở khóa trên WebNovel.vn.',
-          url: new URL(path, ctx.baseUrl).href,
-        });
+        throw Object.assign(
+          new Error('Chương này cần được mở khóa trên WebNovel.vn.'),
+          { url: new URL(path, ctx.baseUrl).href, status: 401 },
+        );
       }
       content.find('.bastorypush, script, style, form, iframe, ins').remove();
       const html = content.html()?.trim();
       if (!html || !content.text().trim())
-        throw createPluginError(PluginError.EmptyContent);
+        throw new Error('No readable content was found.');
       return { state: ChapterState.Ready, html };
     },
   },

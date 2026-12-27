@@ -2,9 +2,7 @@ import {
   type Chapter,
   ChapterLayout,
   ContentType,
-  createPluginError,
   type Exclusions,
-  PluginError,
   type Values,
   type Work,
 } from '@nekori/api/plugin';
@@ -68,10 +66,7 @@ export const books = [
 
 export function findBook(path: string) {
   const book = books.find(item => item.path === path);
-  if (!book)
-    throw createPluginError(PluginError.NovelNotFound, {
-      message: 'Không tìm thấy tác phẩm mẫu.',
-    });
+  if (!book) throw new Error('Không tìm thấy tác phẩm mẫu.');
   return book;
 }
 

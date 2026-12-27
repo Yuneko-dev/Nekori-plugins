@@ -127,10 +127,14 @@ and the [Template example](../plugins/vietnamese/broken_Template/index.ts).
 Pass `ctx.signal` to `ctx.fetch` and `delay`; check `response.ok` before parsing.
 Use `ctx.baseUrl` for the resolved site. [Hako](../plugins/vietnamese/LNHako/index.ts)
 shows domain selection and query encoding. The [lint rules](../eslint/rules.js)
-include legacy names; the [Electron module map](../src/lib/v3-host.ts) determines
-what actually runs there. It supplies `cheerio`, `dayjs`, `htmlparser2`'s `Parser`,
-`urlencode`, `node-html-markdown`, selected `@libs` helpers, `@nekori/utils`,
-`@nekori/cookie` and deprecated `@nekori/aes`. Verify support in the target host.
+allow the V3 SDK and host modules. The [Electron module map](../src/lib/v3-host.ts)
+supplies `cheerio`, `dayjs`, `htmlparser2`'s `Parser`, `urlencode`,
+`node-html-markdown`, `@nekori/utils` and `@nekori/cookie`; the API provides
+`@nekori/webview`. Legacy `@libs/*`, `@nekori/aes`, `@nekori/pluginMetadata`
+and `@nekori/plugin` are unavailable to V3 sources. Unknown modules warn and return
+`undefined`. Verify support in the target host. Throw ordinary `Error` objects;
+set a numeric `status` for HTTP failures. The checker treats 401, 403, 429 and 503
+as blocked requests and also recognizes challenge/login messages.
 
 Declare extra origins such as `https://media.example.invalid/*` in `hostPermissions`
 for hosts enforcing cookie and explicit chapter-origin access. Electron sets

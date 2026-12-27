@@ -1,4 +1,3 @@
-import { isPluginError } from '@nekori/api/plugin';
 import { AlertCircle } from 'lucide-react';
 import React from 'react';
 
@@ -12,7 +11,16 @@ type PluginErrorAlertProps = {
 export function PluginErrorAlert({ error, className }: PluginErrorAlertProps) {
   if (!error) return null;
 
-  const structured = isPluginError(error) ? error : null;
+  const status =
+    error instanceof Error &&
+    'status' in error &&
+    typeof error.status === 'number'
+      ? error.status
+      : undefined;
+  const url =
+    error instanceof Error && 'url' in error && typeof error.url === 'string'
+      ? error.url
+      : undefined;
   const message =
     typeof error === 'string'
       ? error
@@ -27,26 +35,16 @@ export function PluginErrorAlert({ error, className }: PluginErrorAlertProps) {
     >
       <div className="flex items-center gap-2 flex-wrap">
         <AlertCircle className="w-4 h-4 text-destructive shrink-0" />
-        {structured && (
-          <Badge variant="destructive" className="text-[11px] font-mono">
-            PluginError
-          </Badge>
-        )}
-        {structured?.status !== undefined && (
+        {status !== undefined && (
           <Badge variant="outline" className="text-[11px] font-mono">
-            HTTP {structured.status}
+            HTTP {status}
           </Badge>
         )}
         <p className="text-sm font-medium text-destructive">{message}</p>
       </div>
-      {structured && structured.code !== message && (
-        <p className="text-xs text-destructive/80 pl-6">
-          Code: {structured.code}
-        </p>
-      )}
-      {structured?.url && (
+      {url && (
         <p className="text-xs text-muted-foreground font-mono break-all pl-6">
-          {structured.url}
+          {url}
         </p>
       )}
     </div>

@@ -49,15 +49,19 @@ const entry = {
 const code = `
 const {definePlugin, NekoriEvents} = require('@nekori/api/plugin');
 const cookies = require('@nekori/cookie');
-const errors = require('@libs/pluginError');
+for (const name of [
+  '@libs/fetch', '@libs/storage', '@libs/novelStatus', '@libs/filterInputs',
+  '@libs/defaultCover', '@libs/aes', '@libs/utils', '@libs/isAbsoluteUrl',
+  '@libs/pluginError', '@libs/webview', '@nekori/aes', '@nekori/pluginMetadata',
+  '@nekori/plugin',
+]) {
+  if (require(name) !== undefined) throw new Error('Unexpected V3 module: ' + name);
+}
 const sdk = require('@nekori/api/plugin');
-if (errors.isPluginError !== sdk.isPluginError || errors.PluginError !== sdk.PluginError)
-  throw new Error('Expected SDK error helpers');
-if (!require('@libs/isAbsoluteUrl').isUrlAbsolute('//example.org'))
-  throw new Error('Missing protocol-relative URL support');
-const {utf8ToBytes, bytesToUtf8} = require('@libs/utils');
-if (bytesToUtf8(utf8ToBytes('Việt')) !== 'Việt' || typeof require('@nekori/aes').gcm !== 'function')
-  throw new Error('Missing compatibility helpers');
+for (const name of ['PluginError', 'createPluginError', 'httpError', 'checkResponse',
+  'isPluginError', 'isChallengeHtml', 'assertNoChallenge']) {
+  if (name in sdk) throw new Error('Unexpected SDK helper: ' + name);
+}
 module.exports.default = definePlugin({
   id:'fixture', apiVersion:3, version:'1.0.0', name:'Fixture', assets:{icon:'icon.png'},
   baseUrl:'https://example.org', hostPermissions:[],

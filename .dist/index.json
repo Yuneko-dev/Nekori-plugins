@@ -3,14 +3,12 @@
     "apiVersion": 3,
     "id": "ciweimao.com",
     "name": "Ciweimao",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "baseUrl": "https://www.ciweimao.com",
     "lang": "中文, 汉语, 漢語",
     "outputTarget": "js",
     "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/chinese/Ciweimao.js",
-    "assets": {
-      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/ciweimao.com/icon.svg"
-    }
+    "assets": {}
   },
   {
     "apiVersion": 3,
@@ -42,31 +40,24 @@
     "apiVersion": 3,
     "id": "qbtr.cc",
     "name": "QBTR · 全本同人小说",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "baseUrl": "https://qbtr.cc",
     "lang": "中文, 汉语, 漢語",
     "defaultContentType": "novel",
-    "hostPermissions": [
-      "https://qbtr.cc/*"
-    ],
     "outputTarget": "js",
     "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/chinese/QBTR.js",
-    "assets": {
-      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/qbtr.cc/icon.svg"
-    }
+    "assets": {}
   },
   {
     "apiVersion": 3,
     "id": "qidian.com",
     "name": "Qidian",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "baseUrl": "https://www.qidian.com",
     "lang": "中文, 汉语, 漢語",
     "outputTarget": "js",
     "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/chinese/Qidian.js",
-    "assets": {
-      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/qidian.com/icon.svg"
-    }
+    "assets": {}
   },
   {
     "apiVersion": 3,

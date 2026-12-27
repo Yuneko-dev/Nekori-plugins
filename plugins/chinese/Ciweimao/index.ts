@@ -503,7 +503,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'ciweimao.com',
     name: 'Ciweimao',
-    version: '1.1.3',
+    version: '1.1.4',
     baseUrl: 'https://www.ciweimao.com',
     assets: { icon: 'icon.svg' },
     imageRequestInit: {
@@ -517,8 +517,7 @@ export default definePlugin(
     getSettings: ({ savedSettings }) => [
       {
         key: 'ciweimaoRequestDelayMs',
-        label:
-          'Thời gian chờ giữa các yêu cầu (ms, 0–10000; mặc định 1000; 0 = tắt)',
+        label: 'Delay between requests (ms) [0–10000]',
         type: InputType.Number,
         defaultValue: requestDelayMs(savedSettings.ciweimaoRequestDelayMs),
         min: 0,

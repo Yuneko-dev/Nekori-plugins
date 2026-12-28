@@ -126,7 +126,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'template.id',
     name: 'Nekori V3 · Mẫu thực hành',
-    version: '1.2.0',
+    version: '1.3.0',
     baseUrl,
     // Hai địa chỉ base hợp lệ đã được cấp quyền. Chỉ thêm origin ngoài hai địa chỉ đó.
     // Áp dụng cho cookie và origin chương, không phải danh sách chặn fetch thông thường.

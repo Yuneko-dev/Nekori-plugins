@@ -24,6 +24,7 @@ export const books = [
       ContentType.Novel,
       ContentType.Novel,
       ContentType.Novel,
+      ContentType.Novel,
     ],
   },
   {
@@ -83,8 +84,9 @@ export function chapters(
         ? [
             'DOM động và document-start',
             'WASM: 20 + 22 = 42',
-            'Hiện, tương tác và ẩn WebView',
+            'Xin mở, ẩn và mở lại cùng trang',
             'Tải trang HTTPS của bạn',
+            'Tự tìm và tương tác với phiên ẩn',
           ][i]
         : 'Chương ' + (i + 1) + ' · ' + contentType,
     // Nhãn không có ngày chính xác: giữ nguyên chữ, không suy đoán thời điểm.

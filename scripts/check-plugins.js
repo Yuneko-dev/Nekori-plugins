@@ -216,6 +216,17 @@ if (values.help) {
       const server = await createServer({
         configFile: path.join(root, 'electron/vite.config.ts'),
         clearScreen: false,
+        optimizeDeps: {
+          // The checker is imported by Electron, not the app's HTML entry.
+          entries: [path.join(root, 'src/lib/plugin-check-runner.ts')],
+          // These imports are injected after Vite's dependency scan. Discovering
+          // them on demand can queue a reload just after the runner is ready.
+          include: [
+            'vite-plugin-node-polyfills/shims/buffer',
+            'vite-plugin-node-polyfills/shims/global',
+            'vite-plugin-node-polyfills/shims/process',
+          ],
+        },
         server: { host: '127.0.0.1', port: 0, open: false, strictPort: false },
       });
       await server.listen();

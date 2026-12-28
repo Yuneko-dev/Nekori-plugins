@@ -31,7 +31,12 @@ export default definePlugin(
         defaultValue: 'valid',
       },
     ],
-    renderHomepage: () => [{ type: 'popular' }],
+    async renderHomepage() {
+      // A synchronous fixture can finish before a queued Vite reload arrives,
+      // hiding a cold-cache startup race that hangs real asynchronous plugins.
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return [{ type: 'popular' }];
+    },
     search: ({ ctx, query }) =>
       query === 'missing' ? { items: [], hasNextPage: false } : listing(ctx),
     details({ path }) {

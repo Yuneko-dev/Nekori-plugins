@@ -2,6 +2,8 @@ import { app, BrowserWindow, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { prepareCheckRunner } from './check-runner-startup.js';
+
 type Method = {
   method: string;
   status: string;
@@ -130,10 +132,13 @@ export async function runPluginChecks(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let result: CheckResult;
     const inspect = Boolean(plugin.options.inspect);
+    const startup = new AbortController();
     try {
       const execute = (async () => {
-        await win.loadURL(
+        await prepareCheckRunner(
+          win,
           `${origin}/electron/checks/index.html?plugin=${encodeURIComponent(plugin.id)}`,
+          startup.signal,
         );
         if (inspect)
           await new Promise<void>((resolve, reject) => {
@@ -152,7 +157,7 @@ export async function runPluginChecks(
             });
             win.webContents.openDevTools({ mode: 'detach' });
           });
-        const invocation = `import('/src/lib/plugin-check-runner.ts').then(m => m.checkPlugin(${JSON.stringify(plugin.entry)}, ${JSON.stringify(plugin.options)}))`;
+        const invocation = `window.__nekoriCheckPlugin(${JSON.stringify(plugin.entry)}, ${JSON.stringify(plugin.options)})`;
         return win.webContents.executeJavaScript(
           invocation,
         ) as Promise<CheckResult>;
@@ -220,6 +225,7 @@ export async function runPluginChecks(
         reason: error instanceof Error ? error.message : String(error),
       };
     } finally {
+      startup.abort();
       clearTimeout(timer);
       if (!inspect && !win.isDestroyed()) win.destroy();
     }

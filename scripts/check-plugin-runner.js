@@ -36,6 +36,19 @@ function main() {
       recursive: true,
       filter: source => path.basename(source) !== 'dist-electron',
     });
+  // Do not inherit the checkout's warm node_modules/.vite cache. The first case
+  // must survive dependency optimization/reload just like a fresh CI runner.
+  const cacheDir = path.join(tempDir, '.vite-cold');
+  const viteConfig = path.join(tempDir, 'vite.config.ts');
+  fs.writeFileSync(
+    viteConfig,
+    fs
+      .readFileSync(viteConfig, 'utf8')
+      .replace(
+        'export default defineConfig({',
+        `export default defineConfig({\n  cacheDir: ${JSON.stringify(cacheDir)},`,
+      ),
+  );
   const sourceDir = path.join(tempDir, 'plugins', 'english', 'Checker');
   fs.mkdirSync(sourceDir, { recursive: true });
   fs.copyFileSync(
@@ -66,6 +79,10 @@ function main() {
         { path: kind === 'work' ? work : chapter, kind },
       ]);
   });
+  assert.ok(
+    fs.existsSync(path.join(cacheDir, 'deps', '_metadata.json')),
+    'The cold-start regression must use its own dependency cache',
+  );
   runCase('empty', result => {
     assert.equal(result.status, 'needs_attention');
     assertStatus(result, 'homepageAction', 'empty');

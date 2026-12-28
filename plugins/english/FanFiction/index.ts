@@ -68,7 +68,7 @@ function suggestionLabel(option: Option): string {
   return option.label.replace(/^[^:]+:\s*/, '');
 }
 
-// The filter keeps stable labels/values; the site uses different numeric codes.
+// Stored filter values map to different server codes.
 const LENGTH_VALUES: Record<string, string> = {
   '1': '11',
   '2': '51',
@@ -198,7 +198,6 @@ async function fetchHtml(ctx: Context, path: string): Promise<string> {
   if (!isSourceUrl(url)) {
     throw new Error('FanFiction: invalid source URL.');
   }
-  // FanFiction redirects Android to m.fanfiction.net, which lacks the desktop selectors.
   const userAgent = getUserAgent()
     .replace(/\([^)]*\bAndroid\b[^)]*\)/i, '(X11; Linux x86_64)')
     .replace(/ Mobile\b/i, '');
@@ -239,8 +238,7 @@ async function collectResults<T>(
   pages: Promise<T>[],
   signal: AbortSignal,
 ): Promise<T[]> {
-  // Consume all responses before the operation closes. Never cache a Promise
-  // using another operation's expiring ctx.fetch or cancellation signal.
+  // Settle every request before its operation scope closes.
   const settled = await Promise.allSettled(pages);
   if (signal.aborted) throw signal.reason ?? new Error('Cancelled');
   const values: T[] = [];
@@ -266,8 +264,6 @@ async function fetchSuggestionPage(
     const name = anchor.text().trim();
     const href = anchor.attr('href');
     if (!name || !href) return;
-    // Hermes hosts may not provide the browser's URL constructor. Do not
-    // silently discard every anchor when that global is unavailable.
     const value = normalizeFandomPath(href, true);
     if (!value) return;
     const isFandom =
@@ -343,7 +339,6 @@ async function getFilterSuggestions(
     const text = `${option.label} ${option.value}`;
     return matchScore(expression, text) > 0;
   };
-  // A category prefix avoids loading all nine indexes when one is sufficient.
   const categories = prefixRoute
     ? [[prefixRoute, FANDOM_CATEGORIES[prefixRoute]] as const]
     : Object.entries(FANDOM_CATEGORIES);
@@ -362,7 +357,6 @@ async function getFilterSuggestions(
   ).flat();
   if (!isCrossover) return catalog.filter(matches).slice(0, 20);
 
-  // Match each side independently so pair suggestions do not depend on order.
   const pairSeparator = /[&+]|\s+x\s+/i;
   const sides = [
     ...new Set(
@@ -376,8 +370,6 @@ async function getFilterSuggestions(
   ];
   if (!sides.length) return [];
 
-  // Crossover indexes link to fandom directories; each directory contains
-  // the actual pair/archive URLs, including FanFiction's numeric IDs.
   const seeds: Option[] = [];
   const seenSeeds = new Set<string>();
   for (const side of sides) {
@@ -409,7 +401,6 @@ async function getFilterSuggestions(
   const seen = new Set<string>();
   return pairs
     .filter(option => {
-      // The same pair can be linked in reverse order by the two directories.
       const ids = option.value.match(/\/(\d+)\/(\d+)\/$/);
       const key = ids ? ids.slice(1).sort().join(':') : option.value;
       const text = `${option.label} ${option.value}`;
@@ -462,9 +453,12 @@ function parseNovels($: CheerioAPI, baseUrl: string): Work[] {
   const novels: Work[] = [];
   const seen = new Set<string>();
 
-  $('.z-list').each((_, el) => {
+  $('.z-list, #content .bs').each((_, el) => {
     const $el = $(el);
-    const $title = $el.find('a.stitle');
+    const desktopTitle = $el.find('a.stitle').first();
+    const $title = desktopTitle.length
+      ? desktopTitle
+      : $el.find('a[href*="/s/"]').first();
     const name = $title.text().trim();
     const href = $title.attr('href');
 
@@ -477,7 +471,7 @@ function parseNovels($: CheerioAPI, baseUrl: string): Work[] {
 
     const cover = extractCoverUrl(
       baseUrl,
-      coverSource($el.find('img').first()),
+      coverSource($el.find('img:not([src*="/static/fcons/"])').first()),
     );
 
     novels.push({
@@ -501,14 +495,8 @@ function setParamIfSet(
 function applyBrowseParams(
   params: URLSearchParams,
   selected: Values | undefined,
-  showLatest: boolean,
 ): void {
-  params.set(
-    'srt',
-    showLatest
-      ? DEFAULT_ARCHIVE_SORT
-      : filterText(selected, 'sort') || DEFAULT_ARCHIVE_SORT,
-  );
+  params.set('srt', filterText(selected, 'sort') || DEFAULT_ARCHIVE_SORT);
   setParamIfSet(params, 't', filterText(selected, 'timeRange'));
   params.set('r', filterText(selected, 'rating') || DEFAULT_RATING);
   setParamIfSet(params, 'lan', filterText(selected, 'language'));
@@ -565,6 +553,14 @@ async function resolveFandomPaths(
   return [...new Set(paths)];
 }
 
+function paginationPath(path: string): string {
+  // Compare official host aliases and crossover IDs, not display slugs.
+  return path
+    .replace(/^(?:https?:)?\/\/(?:www\.|m\.)?fanfiction\.net(?=\/|$)/i, '')
+    .replace(/\/[^/]+[-_]Crossovers(\/\d+\/\d+\/)$/i, '/crossovers$1')
+    .toLowerCase();
+}
+
 async function fetchWorkPage(
   ctx: Context,
   path: string,
@@ -585,26 +581,21 @@ async function fetchWorkPage(
   }
   const current = new URL(path, ctx.baseUrl);
   const parameter = current.pathname === '/search/' ? 'ppage' : 'p';
-  const pageUrl = current.href.split(/[?#]/)[0];
-  const pagePaths = [
-    '',
-    current.pathname,
-    pageUrl,
-    pageUrl.replace(/^https?:/, ''),
-  ];
-  const hasNextPage = $('center a[href], .pagination a[href], a[rel="next"]')
+  const pagePath = paginationPath(current.pathname);
+  const pageParameter = new RegExp(`(?:^|&)${parameter}=([^&]*)`);
+  const hasNextPage = $('a[href]')
     .toArray()
     .some(element => {
       try {
-        // Android's lightweight URL may not support URL.searchParams or
-        // browser-style relative resolution. Read the pager's query directly.
+        // Android URLSearchParams implementations may lack read methods.
         const href = ($(element).attr('href') || '').trim().split('#')[0];
         const queryStart = href.indexOf('?');
-        if (queryStart < 0 || !pagePaths.includes(href.slice(0, queryStart)))
-          return false;
-        const nextPage = Number(
-          new URLSearchParams(href.slice(queryStart + 1)).get(parameter),
-        );
+        if (queryStart < 0) return false;
+        const target = href.slice(0, queryStart);
+        if (target && paginationPath(target) !== pagePath) return false;
+        const value = pageParameter.exec(href.slice(queryStart + 1))?.[1];
+        if (value === undefined) return false;
+        const nextPage = Number(decodeURIComponent(value.replace(/\+/g, ' ')));
         return Number.isSafeInteger(nextPage) && nextPage > page;
       } catch {
         return false;
@@ -636,17 +627,12 @@ async function fetchWorks(
   return { items: [...works.values()], hasNextPage };
 }
 
-async function browse(
-  ctx: Context,
-  page: number,
-  selected: Values,
-  latest: boolean,
-) {
+async function browse(ctx: Context, page: number, selected: Values) {
   const fandoms = await resolveFandomPaths(ctx, selected);
   if (!fandoms.length) fandoms.push('/book/Harry-Potter/');
 
   const params = new URLSearchParams();
-  applyBrowseParams(params, selected, latest);
+  applyBrowseParams(params, selected);
   if (page > 1) params.set('p', String(page));
 
   const query = params.toString();
@@ -682,7 +668,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanfiction.net',
     name: 'FanFiction',
-    version: '1.0.1',
+    version: '1.0.2',
     baseUrl: BASE_URL,
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Novel,
@@ -693,18 +679,14 @@ export default definePlugin(
     ],
     imageRequestInit: { headers: { Referer: BASE_URL + '/' } },
     rateLimits: [{ permits: 3, periodMs: 1000, intervalMs: 100 }],
-    renderHomepage: () => [
-      { type: HomepageType.Popular },
-      { type: HomepageType.Latest },
-    ],
+    renderHomepage: () => [{ type: HomepageType.Latest }],
     getFilters: (): readonly FilterNode[] => filters,
     getSettings: () => [],
 
     async search({ ctx, query, page, filters: selected }) {
       const keyword = query.trim();
-      // FanFiction requires keywords on /search/, so filter-only requests use browse.
       if (!keyword) {
-        return browse(ctx, page, selected, false);
+        return browse(ctx, page, selected);
       }
 
       const fandoms = await resolveFandomPaths(ctx, selected);
@@ -911,10 +893,10 @@ export default definePlugin(
     resolveUrl: ({ ctx, path }) => storyRef(ctx, path).url.href,
   },
   events => {
-    events.handle(
-      NekoriEvents.HomepageAction,
-      ({ ctx, page, filters: selected, action }) =>
-        browse(ctx, page, selected, action.type === HomepageType.Latest),
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, page }) =>
+      page > 1
+        ? { items: [], hasNextPage: false }
+        : fetchWorkPage(ctx, '/j/0/0/0/', 1),
     );
     events.handle(
       NekoriEvents.InputAutocomplete,

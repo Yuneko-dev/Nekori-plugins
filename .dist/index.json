@@ -98,6 +98,25 @@
   },
   {
     "apiVersion": 3,
+    "id": "fanfiction.net",
+    "name": "FanFiction",
+    "version": "1.0.0",
+    "baseUrl": "https://www.fanfiction.net",
+    "lang": "English",
+    "defaultContentType": "novel",
+    "contentWarning": 2,
+    "hostPermissions": [
+      "https://www.fanfiction.net/*",
+      "https://m.fanfiction.net/*"
+    ],
+    "outputTarget": "js",
+    "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/english/FanFiction.js",
+    "assets": {
+      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/fanfiction.net/icon.png"
+    }
+  },
+  {
+    "apiVersion": 3,
     "id": "fenrirealm",
     "name": "Fenrir Realm",
     "version": "1.1.1",

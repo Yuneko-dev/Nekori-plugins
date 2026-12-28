@@ -154,7 +154,15 @@ function workPage(ctx: Context, $: Document, page: number, search = false) {
 async function browse(ctx: Context, category: string, page: number) {
   const path = `/${category}/${page === 1 ? '' : `index_${page}.html`}`;
   const { $ } = await document(ctx, path);
-  return workPage(ctx, $, page);
+  const result = workPage(ctx, $, page);
+  if (category !== 'hot') return result;
+  return {
+    ...result,
+    items: result.items.map(item => ({
+      ...item,
+      title: item.title.replace(/\s*(?:\(全本\)|（全本）)$/, '') || item.title,
+    })),
+  };
 }
 
 function searchNotice($: Document) {
@@ -219,14 +227,13 @@ export default definePlugin(
     apiVersion: 3,
     id: 'qbtr.cc',
     name: 'QBTR · 全本同人小说',
-    version: '1.0.1',
+    version: '1.0.2',
     baseUrl: BASE_URL,
     defaultContentType: ContentType.Novel,
     imageRequestInit: { headers: { Referer: BASE_URL + '/' } },
     rateLimits: [{ permits: 1, periodMs: 1200 }],
     renderHomepage: () => [
       { type: HomepageType.Popular },
-      { type: HomepageType.Latest },
       {
         type: HomepageType.Custom,
         value: 'changgui',
@@ -370,16 +377,11 @@ export default definePlugin(
     resolveUrl: ({ ctx, path }) => siteUrl(ctx, path).href,
   },
   events => {
-    events.handle(NekoriEvents.HomepageAction, ({ ctx, action, page }) =>
-      browse(
-        ctx,
-        action.type === HomepageType.Popular
-          ? 'hot'
-          : action.type === HomepageType.Custom
-            ? 'changgui'
-            : 'tongren',
-        page,
-      ),
-    );
+    events.handle(NekoriEvents.HomepageAction, ({ ctx, action, page }) => {
+      if (action.type === HomepageType.Popular) return browse(ctx, 'hot', page);
+      if (action.type === HomepageType.Custom && action.value === 'changgui')
+        return browse(ctx, 'changgui', page);
+      throw new Error('QBTR: unsupported homepage action.');
+    });
   },
 );

@@ -585,16 +585,27 @@ async function fetchWorkPage(
   }
   const current = new URL(path, ctx.baseUrl);
   const parameter = current.pathname === '/search/' ? 'ppage' : 'p';
+  const pageUrl = current.href.split(/[?#]/)[0];
+  const pagePaths = [
+    '',
+    current.pathname,
+    pageUrl,
+    pageUrl.replace(/^https?:/, ''),
+  ];
   const hasNextPage = $('center a[href], .pagination a[href], a[rel="next"]')
     .toArray()
     .some(element => {
       try {
-        const url = new URL($(element).attr('href') || '', current);
-        return (
-          url.origin === current.origin &&
-          url.pathname === current.pathname &&
-          Number(url.searchParams.get(parameter) || 1) > page
+        // Android's lightweight URL may not support URL.searchParams or
+        // browser-style relative resolution. Read the pager's query directly.
+        const href = ($(element).attr('href') || '').trim().split('#')[0];
+        const queryStart = href.indexOf('?');
+        if (queryStart < 0 || !pagePaths.includes(href.slice(0, queryStart)))
+          return false;
+        const nextPage = Number(
+          new URLSearchParams(href.slice(queryStart + 1)).get(parameter),
         );
+        return Number.isSafeInteger(nextPage) && nextPage > page;
       } catch {
         return false;
       }
@@ -671,7 +682,7 @@ export default definePlugin(
     apiVersion: 3,
     id: 'fanfiction.net',
     name: 'FanFiction',
-    version: '1.0.0',
+    version: '1.0.1',
     baseUrl: BASE_URL,
     assets: { icon: 'icon.png' },
     defaultContentType: ContentType.Novel,

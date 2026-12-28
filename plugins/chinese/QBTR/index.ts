@@ -154,7 +154,15 @@ function workPage(ctx: Context, $: Document, page: number, search = false) {
 async function browse(ctx: Context, category: string, page: number) {
   const path = `/${category}/${page === 1 ? '' : `index_${page}.html`}`;
   const { $ } = await document(ctx, path);
-  return workPage(ctx, $, page);
+  const result = workPage(ctx, $, page);
+  if (category !== 'hot') return result;
+  return {
+    ...result,
+    items: result.items.map(item => ({
+      ...item,
+      title: item.title.replace(/\s*(?:\(全本\)|（全本）)$/, '') || item.title,
+    })),
+  };
 }
 
 function searchNotice($: Document) {

@@ -308,7 +308,7 @@
     "apiVersion": 3,
     "id": "animevietsub",
     "name": "AnimeVietsub",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "baseUrl": "https://animevietsub.zone",
     "lang": "Tiếng Việt",
     "defaultContentType": "video",

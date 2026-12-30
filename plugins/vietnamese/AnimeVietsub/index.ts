@@ -289,7 +289,7 @@ export default definePlugin(
     id: 'animevietsub',
     name: 'AnimeVietsub',
     baseUrl: SITE,
-    version: '1.4.1',
+    version: '1.4.2',
     assets: { icon: 'icon.png', customJS: 'player.js' },
     defaultContentType: ContentType.Video,
     imageRequestInit: {

@@ -242,6 +242,21 @@ export function extractAvsKw(html: string): string {
   return m ? m[1] : '';
 }
 
+type AvsKeyWrapTime = {
+  serverTime: number;
+  clientTime: number;
+};
+
+/** Server epoch paired with Date.now() in the player page; keys use v2 when present. */
+export function extractAvsKeyWrapTime(html: string): AvsKeyWrapTime | null {
+  const m = html.match(/_avsKwT\s*=\s*\[\s*(\d+)\s*,\s*Date\.now\(\s*\)\s*\]/);
+  if (!m) return null;
+  const serverTime = Number(m[1]);
+  return Number.isFinite(serverTime)
+    ? { serverTime, clientTime: Date.now() }
+    : null;
+}
+
 function toB64url(bytes: Uint8Array, len: number): string {
   let s = '';
   for (let i = 0; i < len; i++) s += String.fromCharCode(bytes[i]);
@@ -270,45 +285,59 @@ async function hmacSha256(
 /**
  * Build the `X-Seg-Proof` header for one `/seg-key/<id>` request.
  *
- * Mirrors `_avsKeyWrapArm` in avs-loader.min.js:
- *   aS = b64url(random 16 bytes)                       // 22 chars
- *   aU = b64url(HMAC-SHA256(kw, "kwh1|<id>|<aS>")[0..12])  // 16 chars
- *   header = aS + "." + aU
+ * Mirrors `_avsKeyWrapArm`: v2 is used when `_avsKwT` is present.
+ *   aS = b64url(random 16 bytes) // 22 chars
+ *   v1 signs kwh1|<id>|<aS>; v2 signs kwh2|<id>|<epoch36>|<aS>
+ *   v2 proof = 2.<epoch36>.<aS>.<tag>; both tags use 12 HMAC bytes
  *
  * The proof is bound to the key id, so it cannot be reused across segments.
  */
 async function buildSegProof(
   kw: string,
   keyId: string,
-): Promise<{ proof: string; aS: string }> {
+  kwTime: AvsKeyWrapTime | null,
+): Promise<{ proof: string; aS: string; time: string }> {
   const rand = new Uint8Array(16);
   crypto.getRandomValues(rand);
   const aS = toB64url(rand, 16);
-  const mac = await hmacSha256(
-    new TextEncoder().encode(kw),
-    'kwh1|' + keyId + '|' + aS,
-  );
-  return { proof: aS + '.' + toB64url(mac, 12), aS };
+  const time = kwTime
+    ? (
+        kwTime.serverTime + Math.floor((Date.now() - kwTime.clientTime) / 1000)
+      ).toString(36)
+    : '';
+  const prefix = time ? 'kwh2|' + keyId + '|' + time : 'kwh1|' + keyId;
+  const mac = await hmacSha256(new TextEncoder().encode(kw), prefix + '|' + aS);
+  const encodedMac = toB64url(mac, 12);
+  return {
+    proof: time
+      ? '2.' + time + '.' + aS + '.' + encodedMac
+      : aS + '.' + encodedMac,
+    aS,
+    time,
+  };
 }
 
 /**
  * Unwrap the `/seg-key/` response.
  *
- * The CDN answers with `1 + 16` bytes: a version byte followed by the AES-128
- * key XORed with `HMAC-SHA256(kw, "kwm1|<id>|<aS>")`. Older hosts returned the
- * bare 16-byte key, so both shapes are accepted.
+ * The CDN answers with a version byte followed by 16 masked AES-128 key bytes.
+ * v1 masks with kwm1|<id>|<aS>; v2 inserts the epoch and uses kwm2.
+ * Bare 16-byte keys from older hosts are also accepted.
  */
 async function unwrapSegKey(
   kw: string,
   keyId: string,
   aS: string,
   bytes: Uint8Array,
+  time: string,
 ): Promise<Uint8Array | null> {
   if (bytes.length === 16) return bytes;
   if (bytes.length !== 17) return null;
+  const isV2 = bytes[0] === 2;
+  if (isV2 && !time) return null;
   const mask = await hmacSha256(
     new TextEncoder().encode(kw),
-    'kwm1|' + keyId + '|' + aS,
+    isV2 ? 'kwm2|' + keyId + '|' + time + '|' + aS : 'kwm1|' + keyId + '|' + aS,
   );
   const key = new Uint8Array(16);
   for (let i = 0; i < 16; i++) key[i] = bytes[i + 1] ^ mask[i];
@@ -349,6 +378,7 @@ async function fetchSegKey(
   uri: string,
   kw: string,
   playerUrl: string,
+  kwTime: AvsKeyWrapTime | null,
 ): Promise<Uint8Array | null> {
   const keyId = (uri.match(/\/seg-key\/([A-Za-z0-9_-]{32,44})/) || [])[1];
   if (!keyId) {
@@ -366,7 +396,7 @@ async function fetchSegKey(
       ? plain.bytes
       : null;
   }
-  const { proof, aS } = await buildSegProof(kw, keyId);
+  const { proof, aS, time } = await buildSegProof(kw, keyId, kwTime);
   headers['X-Seg-Proof'] = proof;
   // The CDN only serves the key to a same-origin CORS request, so the proxy
   // has to impersonate the player page's own fetch.
@@ -380,7 +410,7 @@ async function fetchSegKey(
     debugLog('seg-key HTTP=' + res.status + ' len=' + res.bytes.length);
     return null;
   }
-  const key = await unwrapSegKey(kw, keyId, aS, res.bytes);
+  const key = await unwrapSegKey(kw, keyId, aS, res.bytes, time);
   if (!key) {
     debugLog('seg-key unexpected length ' + res.bytes.length);
     return null;
@@ -546,6 +576,7 @@ async function inlineSegmentKeys(
   m3u8Text: string,
   playerUrl: string,
   kw: string,
+  kwTime: AvsKeyWrapTime | null,
 ): Promise<string> {
   const uris: string[] = [];
   const re = /#EXT-X-KEY:[^\r\n]*?URI="(https?:[^"]+)"/g;
@@ -560,7 +591,7 @@ async function inlineSegmentKeys(
   await Promise.all(
     uris.map(async uri => {
       try {
-        const key = await fetchSegKey(uri, kw, playerUrl);
+        const key = await fetchSegKey(uri, kw, playerUrl, kwTime);
         if (!key) return;
         let bin = '';
         for (const b of key) bin += String.fromCharCode(b);
@@ -885,6 +916,7 @@ async function decryptGoogleApisCdn(playerUrl: string): Promise<ResolvedMedia> {
     );
   }
   const kw = extractAvsKw(html);
+  const kwTime = extractAvsKeyWrapTime(html);
   debugLog('kw=' + (kw ? kw.slice(0, 8) + '…' : 'none'));
   const m3u8Url =
     baseUrl +
@@ -929,7 +961,7 @@ async function decryptGoogleApisCdn(playerUrl: string): Promise<ResolvedMedia> {
   const isEncrypted = /[?&]_t=/.test(m3u8Text) && /[?&]_c=/.test(m3u8Text);
   if (!isEncrypted) {
     debugLog('playlist plaintext, no decrypt needed');
-    const playable = await inlineSegmentKeys(m3u8Text, playerUrl, kw);
+    const playable = await inlineSegmentKeys(m3u8Text, playerUrl, kw, kwTime);
     return {
       type: 'sources',
       sources: [{ file: buildM3u8DataUri(playable), type: 'hls' }],
@@ -948,7 +980,7 @@ async function decryptGoogleApisCdn(playerUrl: string): Promise<ResolvedMedia> {
     .split('\n')
     .filter(l => l.trim().startsWith('http')).length;
   debugLog('decrypt OK, ' + segCount + ' segments');
-  const playable = await inlineSegmentKeys(decrypted, playerUrl, kw);
+  const playable = await inlineSegmentKeys(decrypted, playerUrl, kw, kwTime);
   return {
     type: 'sources',
     sources: [{ file: buildM3u8DataUri(playable), type: 'hls' }],

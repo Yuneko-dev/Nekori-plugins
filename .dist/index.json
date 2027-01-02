@@ -389,6 +389,27 @@
   },
   {
     "apiVersion": 3,
+    "id": "yuneko.film4k",
+    "name": "Film4k",
+    "version": "1.0.0",
+    "baseUrl": "https://film4k.net",
+    "lang": "Tiếng Việt",
+    "defaultContentType": "video",
+    "contentWarning": 1,
+    "hostPermissions": [
+      "https://film4k.net/*",
+      "https://film4k.pl/*",
+      "https://image.tmdb.org/*"
+    ],
+    "outputTarget": "js",
+    "url": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/.js/plugins/vietnamese/Film4k.js",
+    "assets": {
+      "iconUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/yuneko.film4k/icon.png",
+      "customJSUrl": "https://raw.githubusercontent.com/Yuneko-dev/Nekori-plugins/nekori/v3/public/static/src/yuneko.film4k/player.js"
+    }
+  },
+  {
+    "apiVersion": 3,
     "id": "hentaiz",
     "name": "HentaiZ",
     "version": "1.2.1",
